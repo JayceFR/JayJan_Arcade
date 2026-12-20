@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<!--
+  Phone controller. Served by the C++ server at "/".
+  Protocol (WebSocket at /ws, text messages):
+    phone -> laptop:  "down"  when the button is pressed
+                      "up"    when it is released
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>JayJan Arcade</title>
+<style>
+  html, body {
+    margin: 0; height: 100%;
+    background: #222; color: #eee;
+    font-family: system-ui, sans-serif;
+    touch-action: none;            /* no zoom / scroll on double-tap */
+    user-select: none; -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; }
+  #status { font-size: 18px; opacity: 0.7; }
+  #btn {
+    width: 70vmin; height: 70vmin; border-radius: 50%;
+    border: none; background: #e53935; color: white;
+    font-size: 10vmin; font-weight: bold;
+    box-shadow: 0 12px 0 #8e1f1c;
+    transition: transform 40ms, box-shadow 40ms;
+  }
+  #btn.pressed { transform: translateY(10px); box-shadow: 0 2px 0 #8e1f1c; }
+  #btn:disabled { background: #555; box-shadow: 0 12px 0 #333; }
+</style>
+</head>
+<body>
+  <div id="status">Connecting…</div>
+  <button id="btn" disabled>PRESS</button>
+
+<script>
+  const btn = document.getElementById("btn");
+  const status = document.getElementById("status");
+  let ws = null;
+
+  function connect() {
+    ws = new WebSocket(`ws://${location.host}/ws`);
+    ws.onopen  = () => { status.textContent = "Connected!"; btn.disabled = false; };
+    ws.onclose = () => {
+      status.textContent = "Disconnected, retrying…";
+      btn.disabled = true;
+      setTimeout(connect, 1000);
+    };
+    ws.onmessage = (msg) => { /* later: messages from the game */ };
+  }
+
+  function send(text) {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(text);
+  }
+
+  // Pointer events cover both touch and mouse (handy for testing on laptop).
+  btn.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    btn.setPointerCapture(e.pointerId);
+    btn.classList.add("pressed");
+    if (navigator.vibrate) navigator.vibrate(20);
+    send("down");
+  });
+  const release = (e) => {
+    e.preventDefault();
+    if (!btn.classList.contains("pressed")) return;
+    btn.classList.remove("pressed");
+    send("up");
+  };
+  btn.addEventListener("pointerup", release);
+  btn.addEventListener("pointercancel", release);
+
+  connect();
+</script>
+</body>
+</html>

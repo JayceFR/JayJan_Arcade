@@ -1,0 +1,4 @@
+# Tells clangd (the C++ language server your editor uses) where CMake wrote
+# the compile flags for every file. Without this it can't find asio/raylib.
+CompileFlags:
+  CompilationDatabase: build/debug
