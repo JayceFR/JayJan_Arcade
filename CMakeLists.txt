@@ -47,3 +47,4 @@ target_compile_options(arcade_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshad
 # --- Our code ---------------------------------------------------------------
 add_subdirectory(net)                # static library: networking
 add_subdirectory(games/button_demo)  # executable: first test "game"
+add_subdirectory(experiments)        # scratch programs: one per .cpp file
