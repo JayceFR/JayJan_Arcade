@@ -13,7 +13,7 @@ sudo apt install build-essential cmake ninja-build \
 ```bash
 cmake --preset debug             # configure (first time downloads raylib + asio)
 cmake --build --preset debug     # compile
-./build/debug/games/button_demo/button_demo
+./build/debug/games/red_light/red_light
 ```
 
 Other presets: `release` (fast), `tsan` (finds data races), `asan` (finds memory bugs).
@@ -27,6 +27,7 @@ Phones must be on the same Wi-Fi. If they can't connect, allow the port: `sudo u
 
 ```
 net/                  networking library (HTTP + WebSocket server, written by hand)
+games/red_light/      Red Light / Green Light
 games/button_demo/    test game: one circle per player
 web/                  phone controller page (served to phones)
 cmake/                dependency downloads

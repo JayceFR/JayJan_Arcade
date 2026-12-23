@@ -47,8 +47,11 @@
 
   #controls {
     flex: 1; display: flex; gap: 4vmin; padding: 4vmin;
-    flex-direction: column; align-items: center; justify-content: center;
+    flex-direction: column; align-items: center; justify-content: safe center;
+    min-height: 0; overflow-y: auto; touch-action: pan-y;   /* long forms can scroll */
   }
+  #controls > * { flex-shrink: 0; }
+  .btn, .stick { touch-action: none; }
   body.landscape #controls { flex-direction: row; flex-wrap: wrap; justify-content: space-around; }
 
   /* ---- buttons ---- */
