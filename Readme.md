@@ -18,6 +18,9 @@ cmake --build --preset debug     # compile
 
 Other presets: `release` (fast), `tsan` (finds data races), `asan` (finds memory bugs).
 
+ThreadSanitizer can crash at startup on newer Ubuntu kernels (memory layout randomisation). Run tsan builds with it turned off:
+`setarch $(uname -m) -R ./build/tsan/games/button_demo/button_demo`
+
 Phones must be on the same Wi-Fi. If they can't connect, allow the port: `sudo ufw allow 8080/tcp`.
 
 ## Layout

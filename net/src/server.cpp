@@ -1,94 +1,235 @@
 #include "net/server.hpp"
 
+#include <array>
+#include <deque>
+#include <fstream>
 #include <iostream>
+#include <memory>
+#include <optional>
+#include <sstream>
 #include <utility>
+#include <vector>
 
-// =============================================================================
-// This file is yours to write. Suggested order: each step is runnable on its
-// own, so you can test as you go.
-//
-// EXERCISE 2 — TCP accept loop
-//   - start(): create an asio::ip::tcp::acceptor on port_, start an async
-//     accept, then launch thread_ running io_.run().
-//     (Look up asio::make_work_guard / why io_.run() returns when it has no work.)
-//   - stop(): io_.stop(), then join thread_ if joinable.
-//   - Test: `nc localhost 8080` should connect.
-//
-// EXERCISE 3 — HTTP
-//   - Each connection: async_read_until "\r\n\r\n", parse the request line
-//     ("GET /path HTTP/1.1") and headers.
-//   - GET /  -> send web_root_/index.html with
-//       "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: N\r\n\r\n"
-//   - Anything else -> 404.
-//   - Test: open http://localhost:8080 in a browser, then from your phone.
-//   - Tip: a Session class owned by std::shared_ptr (enable_shared_from_this)
-//     keeps the connection alive while async operations are pending.
-//
-// EXERCISE 4 — WebSocket handshake (RFC 6455, section 4)
-//   - If GET /ws has "Upgrade: websocket", take Sec-WebSocket-Key,
-//     append "258EAFA5-E914-47DA-95CA-C5AB0DC85B11", SHA-1 it, base64 it,
-//     reply "101 Switching Protocols" with Sec-WebSocket-Accept.
-//   - You'll write small SHA-1 and base64 functions (good practice, ~100 lines;
-//     test them against known values).
-//
-// EXERCISE 5 — WebSocket frames (RFC 6455, section 5)
-//   - Read frame header: FIN/opcode, mask bit, payload length (7 / 16 / 64 bit),
-//     4-byte mask, then unmask payload (client->server is always masked).
-//   - Text "down" -> events_.push(ButtonDown{id}), "up" -> ButtonUp{id}.
-//   - On connect push PlayerJoined, on close/error push PlayerLeft.
-//   - Handle opcode 0x8 (close) and 0x9 (ping -> reply pong).
-//
-// Later: Server::send(PlayerId, text) so the game can talk back to phones
-// (use asio::post to hop onto the network thread safely).
-// =============================================================================
+#include "http.hpp"
+#include "websocket.hpp"
 
 using asio::ip::tcp;
 
-namespace {
-class session : public std::enable_shared_from_this<session> {
-public:
-    session(tcp::socket socket) : socket_(std::move(socket)) {}
+namespace net {
 
-    void start() {
-        std::cout << "Somone connected!" << std::endl;
-        do_read();
+namespace {  // private to this file
+
+std::optional<std::string> read_file(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return std::nullopt;
+    std::ostringstream contents;
+    contents << in.rdbuf();
+    return contents.str();
+}
+
+class Session : public std::enable_shared_from_this<Session> {
+public:
+    Session(tcp::socket socket, ThreadSafeQueue<Event>& events,
+            const std::filesystem::path& web_root, PlayerId& next_player_id)
+        : socket_(std::move(socket)),
+          events_(events),
+          web_root_(web_root),
+          next_player_id_(next_player_id) {}
+
+    ~Session() {
+        if (is_player_) {
+            std::cout << "[net] player " << id_ << " left\n";
+            events_.push(PlayerLeft{id_});
+        }
     }
 
-    ~session() { std::cout << "Connection closed" << std::endl; }
+    void start() { read_request(); }
 
 private:
-    void do_read() {
-        auto self(shared_from_this());
-        socket_.async_read_some(asio::buffer(data_, max_length),
-                                [this, self](std::error_code ec, std::size_t length) {
-                                    if (!ec) {
-                                        do_write(length);
-                                    }
-                                });
+    // ---- HTTP ---------------------------------------------------------------
+
+    void read_request() {
+        auto self = shared_from_this();
+        asio::async_read_until(
+            socket_, request_buf_, "\r\n\r\n",
+            [this, self](std::error_code ec, std::size_t header_size) {
+                if (ec) return;  // disconnected, or headers bigger than request_buf_ allows
+
+                // async_read_until may read PAST the blank line. Split the
+                // buffer into the headers and any extra bytes.
+                const auto data = request_buf_.data();
+                const std::string headers(asio::buffers_begin(data),
+                                          asio::buffers_begin(data) + header_size);
+                frame_buf_.assign(asio::buffers_begin(data) + header_size, asio::buffers_end(data));
+                request_buf_.consume(request_buf_.size());
+
+                handle_request(headers);
+            });
     }
 
-    void do_write(std::size_t length) {
-        auto self(shared_from_this());
-        asio::async_write(socket_, asio::buffer(data_, length),
-                          [this, self](std::error_code ec, std::size_t /*length*/) {
-                              if (!ec) {
-                                  do_read();
+    void handle_request(const std::string& text) {
+        const auto request = http::parse_request(text);
+        if (!request) {
+            send_and_close(http::make_response(400, "Bad Request", "text/plain", "bad request\n"));
+            return;
+        }
+
+        const bool wants_websocket =
+            request->path == "/ws" && http::to_lower(request->header("upgrade")) == "websocket";
+
+        if (request->method == "GET" && wants_websocket) {
+            const std::string key = request->header("sec-websocket-key");
+            if (key.empty()) {
+                send_and_close(
+                    http::make_response(400, "Bad Request", "text/plain", "missing key\n"));
+                return;
+            }
+            upgrade_to_websocket(key);
+            return;
+        }
+
+        // Only serve exact paths we know: never build file paths from user
+        // input (think "GET /../../etc/passwd").
+        if (request->method == "GET" && (request->path == "/" || request->path == "/index.html")) {
+            if (const auto page = read_file(web_root_ / "index.html")) {
+                send_and_close(http::make_response(200, "OK", "text/html; charset=utf-8", *page));
+            } else {
+                std::cerr << "[net] could not read " << web_root_ / "index.html" << "\n";
+                send_and_close(http::make_response(500, "Internal Server Error", "text/plain",
+                                                   "index.html missing\n"));
+            }
+            return;
+        }
+
+        send_and_close(http::make_response(404, "Not Found", "text/plain", "not found\n"));
+    }
+
+    // ---- WebSocket ----------------------------------------------------------
+
+    void upgrade_to_websocket(const std::string& client_key) {
+        send(ws::handshake_response(client_key));
+
+        std::error_code ignored;
+        socket_.set_option(tcp::no_delay(true), ignored);  // send small frames immediately
+
+        id_ = next_player_id_++;
+        is_player_ = true;
+        events_.push(PlayerJoined{id_});
+        std::cout << "[net] player " << id_ << " joined from "
+                  << socket_.remote_endpoint(ignored).address().to_string() << "\n";
+
+        if (process_frames()) read_frames();  // frame_buf_ may already hold bytes
+    }
+
+    void read_frames() {
+        auto self = shared_from_this();
+        socket_.async_read_some(
+            asio::buffer(read_chunk_), [this, self](std::error_code ec, std::size_t n) {
+                if (ec) return;  // phone gone: ~Session() pushes PlayerLeft
+                frame_buf_.insert(frame_buf_.end(), read_chunk_.begin(), read_chunk_.begin() + n);
+                if (process_frames()) read_frames();
+            });
+    }
+
+    // Handles every complete frame in frame_buf_ (TCP can deliver several at
+    // once, or half of one). Returns false if the connection should end.
+    bool process_frames() {
+        while (true) {
+            const auto result = ws::parse_client_frame(frame_buf_);
+            if (result.status == ws::ParseStatus::NeedMore) return true;
+            if (result.status == ws::ParseStatus::Error) {
+                close();
+                return false;
+            }
+            frame_buf_.erase(frame_buf_.begin(),
+                             frame_buf_.begin() + static_cast<std::ptrdiff_t>(result.consumed));
+            if (!handle_frame(result.frame)) return false;
+        }
+    }
+
+    bool handle_frame(const ws::Frame& frame) {
+        switch (frame.opcode) {
+            case ws::Opcode::Text:
+                // Our own tiny protocol lives inside WebSocket text messages.
+                if (frame.payload == "down")
+                    events_.push(ButtonDown{id_});
+                else if (frame.payload == "up")
+                    events_.push(ButtonUp{id_});
+                return true;
+            case ws::Opcode::Ping:
+                send(ws::make_frame(ws::Opcode::Pong, frame.payload));
+                return true;
+            case ws::Opcode::Close:
+                // Polite goodbye: echo a close frame, then hang up.
+                close_after_send_ = true;
+                send(ws::make_frame(ws::Opcode::Close, {}));
+                return false;
+            default:  // binary, pong, fragments: not used by our page
+                return true;
+        }
+    }
+
+    // ---- Writing ------------------------------------------------------------
+    // Asio forbids two async_writes on one socket at the same time, so writes
+    // wait in a queue and go out one by one. A deque is used because
+    // push_back doesn't move existing elements, so the string being written
+    // stays put in memory while async_write is still using it.
+
+    void send(std::string bytes) {
+        outbox_.push_back(std::move(bytes));
+        if (outbox_.size() == 1) write_next();  // otherwise a write is already running
+    }
+
+    void send_and_close(std::string bytes) {
+        close_after_send_ = true;
+        send(std::move(bytes));
+    }
+
+    void write_next() {
+        auto self = shared_from_this();
+        asio::async_write(socket_, asio::buffer(outbox_.front()),
+                          [this, self](std::error_code ec, std::size_t) {
+                              if (ec) {
+                                  close();
+                                  return;
                               }
+                              outbox_.pop_front();
+                              if (!outbox_.empty())
+                                  write_next();
+                              else if (close_after_send_)
+                                  close();
                           });
     }
 
+    void close() {
+        std::error_code ignored;
+        socket_.shutdown(tcp::socket::shutdown_both, ignored);
+        socket_.close(ignored);
+    }
+
     tcp::socket socket_;
-    enum { max_length = 1024 };
-    char data_[max_length];
+    ThreadSafeQueue<Event>& events_;
+    const std::filesystem::path& web_root_;  // owned by Server, which outlives sessions
+    PlayerId& next_player_id_;               // owned by Server
+
+    asio::streambuf request_buf_{8 * 1024};  // max header size we accept
+    std::array<std::uint8_t, 1024> read_chunk_{};
+    std::vector<std::uint8_t> frame_buf_;  // received bytes not yet parsed
+    std::deque<std::string> outbox_;       // pending writes, front = in progress
+    bool close_after_send_ = false;
+
+    bool is_player_ = false;  // true once upgraded to WebSocket
+    PlayerId id_ = 0;
 };
+
 }  // namespace
 
-namespace net {
+// ---- Server (your Exercise 2 code) -------------------------------------------
+
 Server::Server(std::uint16_t port, std::filesystem::path web_root, ThreadSafeQueue<Event>& events)
     : port_(port),
       web_root_(std::move(web_root)),
       events_(events),
-      io_(),
       acceptor_(io_, tcp::endpoint(tcp::v4(), port_)) {}
 
 Server::~Server() {
@@ -106,7 +247,8 @@ void Server::accept() {
         // acceptor closed, we are shutting down.
         if (ec == asio::error::operation_aborted) return;
         if (!ec) {
-            std::make_shared<session>(std::move(socket))->start();
+            std::make_shared<Session>(std::move(socket), events_, web_root_, next_player_id_)
+                ->start();
         }
         accept();
     });

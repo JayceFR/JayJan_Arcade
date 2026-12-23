@@ -40,7 +40,10 @@ private:
     std::uint16_t port_;
     std::filesystem::path web_root_;
     ThreadSafeQueue<Event>& events_;
+    PlayerId next_player_id_ = 1;  // 0 is the keyboard test player. Network thread only.
 
+    // Order matters: members are constructed top-to-bottom and destroyed
+    // bottom-to-top. acceptor_ needs io_, so io_ must come first.
     asio::io_context io_;  // Asio's event loop
     std::thread thread_;   // the network thread that runs io_.run()
     asio::ip::tcp::acceptor acceptor_;

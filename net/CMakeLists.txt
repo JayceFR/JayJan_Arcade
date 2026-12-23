@@ -2,6 +2,8 @@
 # can link against.
 add_library(net STATIC
     src/server.cpp
+    src/http.cpp
+    src/websocket.cpp
     src/local_ip.cpp)
 
 # PUBLIC: we need these headers to compile net, AND anyone who links net
