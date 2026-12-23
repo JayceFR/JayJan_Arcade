@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "http.hpp"
+#include "protocol.hpp"
 #include "websocket.hpp"
 
 using asio::ip::tcp;
@@ -27,23 +28,36 @@ std::optional<std::string> read_file(const std::filesystem::path& path) {
     return contents.str();
 }
 
+}  // namespace
+
+namespace detail {
+
 class Session : public std::enable_shared_from_this<Session> {
 public:
-    Session(tcp::socket socket, ThreadSafeQueue<Event>& events,
-            const std::filesystem::path& web_root, PlayerId& next_player_id)
+    Session(tcp::socket socket, Server& server)
         : socket_(std::move(socket)),
-          events_(events),
-          web_root_(web_root),
-          next_player_id_(next_player_id) {}
+          server_(server),
+          events_(server.events_),
+          web_root_(server.web_root_),
+          next_player_id_(server.next_player_id_) {}
 
     ~Session() {
         if (is_player_) {
             std::cout << "[net] player " << id_ << " left\n";
             events_.push(PlayerLeft{id_});
+            server_.player_session_map_.erase(id_);  // our weak_ptr there is now useless
         }
     }
 
     void start() { read_request(); }
+
+    // Sends a text message (JSON) to this phone.
+    // NETWORK THREAD ONLY: like everything else in a Session.
+    void send_text(const std::string& text) {
+        if (is_player_) send(ws::make_frame(ws::Opcode::Text, text));
+    }
+
+    PlayerId id() const { return id_; }
 
 private:
     // ---- HTTP ---------------------------------------------------------------
@@ -118,6 +132,8 @@ private:
         std::cout << "[net] player " << id_ << " joined from "
                   << socket_.remote_endpoint(ignored).address().to_string() << "\n";
 
+        server_.register_session(id_, weak_from_this());
+
         if (process_frames()) read_frames();  // frame_buf_ may already hold bytes
     }
 
@@ -150,11 +166,10 @@ private:
     bool handle_frame(const ws::Frame& frame) {
         switch (frame.opcode) {
             case ws::Opcode::Text:
-                // Our own tiny protocol lives inside WebSocket text messages.
-                if (frame.payload == "down")
-                    events_.push(ButtonDown{id_});
-                else if (frame.payload == "up")
-                    events_.push(ButtonUp{id_});
+                // Our JSON protocol lives inside WebSocket text messages.
+                if (auto event = protocol::parse_phone_message(id_, frame.payload)) {
+                    events_.push(std::move(*event));
+                }
                 return true;
             case ws::Opcode::Ping:
                 send(ws::make_frame(ws::Opcode::Pong, frame.payload));
@@ -208,6 +223,7 @@ private:
     }
 
     tcp::socket socket_;
+    Server& server_;  // outlives every session (sessions die inside io_, which Server owns)
     ThreadSafeQueue<Event>& events_;
     const std::filesystem::path& web_root_;  // owned by Server, which outlives sessions
     PlayerId& next_player_id_;               // owned by Server
@@ -222,7 +238,7 @@ private:
     PlayerId id_ = 0;
 };
 
-}  // namespace
+}  // namespace detail
 
 // ---- Server (your Exercise 2 code) -------------------------------------------
 
@@ -247,8 +263,7 @@ void Server::accept() {
         // acceptor closed, we are shutting down.
         if (ec == asio::error::operation_aborted) return;
         if (!ec) {
-            std::make_shared<Session>(std::move(socket), events_, web_root_, next_player_id_)
-                ->start();
+            std::make_shared<detail::Session>(std::move(socket), *this)->start();
         }
         accept();
     });
@@ -259,6 +274,57 @@ void Server::stop() {
     if (thread_.joinable()) {
         thread_.join();
     }
+}
+
+// Called by the network thread.
+void Server::register_session(PlayerId id, std::weak_ptr<detail::Session> session) {
+    player_session_map_[id] = session;
+    if (latest_layout_.has_value()) {
+        if (auto sess = session.lock()) {
+            sess->send_text(protocol::layout_message(latest_layout_.value()));
+        }
+    }
+}
+
+void Server::set_layout(const Layout& layout) {
+    asio::post(io_, [this, layout]() {
+        latest_layout_ = layout;
+        for (auto it = player_session_map_.begin(); it != player_session_map_.end(); ++it) {
+            if (auto sess = it->second.lock()) {
+                sess->send_text(protocol::layout_message(layout));
+            }
+        }
+    });
+}
+
+void Server::set_layout(PlayerId player, const Layout& layout) {
+    asio::post(io_, [this, player, layout]() {
+        if (player_session_map_.contains(player)) {
+            if (auto sess = player_session_map_[player].lock()) {
+                sess->send_text(protocol::layout_message(layout));
+            }
+        }
+    });
+}
+
+void Server::send_status(PlayerId player, const std::string& text) {
+    asio::post(io_, [this, player, text]() {
+        if (player_session_map_.contains(player)) {
+            if (auto sess = player_session_map_[player].lock()) {
+                sess->send_text(protocol::status_message(text));
+            }
+        }
+    });
+}
+
+void Server::vibrate(PlayerId player, int milliseconds) {
+    asio::post(io_, [this, player, milliseconds]() {
+        if (player_session_map_.contains(player)) {
+            if (auto sess = player_session_map_[player].lock()) {
+                sess->send_text(protocol::vibrate_message(milliseconds));
+            }
+        }
+    });
 }
 
 }  // namespace net

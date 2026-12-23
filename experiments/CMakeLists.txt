@@ -18,7 +18,6 @@ foreach(source IN LISTS experiment_sources)
 
     add_executable(${name} ${source})
 
-    # Every experiment gets Asio (+ threads) and our warning flags.
-    # Want raylib or our net library in an experiment? Add `raylib` or `net` here.
-    target_link_libraries(${name} PRIVATE asio_standalone arcade_warnings)
+    # Every experiment gets Asio, raylib and our warnings. Need net? Add it here.
+    target_link_libraries(${name} PRIVATE asio_standalone raylib arcade_warnings)
 endforeach()

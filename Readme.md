@@ -34,9 +34,12 @@ cmake/                dependency downloads
 
 ## Roadmap
 
-1. `net/include/net/thread_safe_queue.hpp`: thread-safe queue (SPACE works in demo)
-2. `net/src/server.cpp`: TCP accept loop on a background thread
-3. HTTP: serve `web/index.html`
-4. WebSocket handshake (SHA-1 + base64)
-5. WebSocket frames -> `ButtonDown` / `ButtonUp` events
-6. First real one-button mini-game
+1. ✅ `net/include/net/thread_safe_queue.hpp`: thread-safe queue
+2. ✅ `net/src/server.cpp`: TCP accept loop on a background thread
+3. ✅ HTTP: serve `web/index.html`
+4. ✅ WebSocket handshake (SHA-1 + base64)
+5. ✅ WebSocket frames + JSON -> `ButtonInput` / `StickInput` / `FormInput` events
+6. Game -> phone: `Server::set_layout` / `send_status` / `vibrate` (`asio::post`)
+7. First real game: Red Light / Green Light
+
+Phone page without the laptop: open `web/index.html?demo=button` (or `pad`, `lobby`) in a browser.

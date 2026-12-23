@@ -38,3 +38,10 @@ target_compile_definitions(asio_standalone INTERFACE
     ASIO_STANDALONE          # don't look for Boost
     ASIO_NO_DEPRECATED)
 target_link_libraries(asio_standalone INTERFACE Threads::Threads)
+
+# --- nlohmann/json: JSON for the phone <-> laptop messages ------------------
+# Only used inside net/ (protocol.cpp). Games never see JSON.
+FetchContent_Declare(json
+    URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_MakeAvailable(json)     # creates the target `nlohmann_json::nlohmann_json`
