@@ -1,11 +1,10 @@
 #pragma once
 
+#include <asio.hpp>
 #include <cstdint>
 #include <filesystem>
 #include <string>
 #include <thread>
-
-#include <asio.hpp>
 
 #include "net/events.hpp"
 #include "net/thread_safe_queue.hpp"
@@ -23,8 +22,7 @@ namespace net {
 //     server.stop();
 class Server {
 public:
-    Server(std::uint16_t port, std::filesystem::path web_root,
-           ThreadSafeQueue<Event>& events);
+    Server(std::uint16_t port, std::filesystem::path web_root, ThreadSafeQueue<Event>& events);
     ~Server();
 
     // A server owns a thread and sockets: copying makes no sense.
@@ -37,12 +35,15 @@ public:
     std::uint16_t port() const { return port_; }
 
 private:
+    void accept();
+
     std::uint16_t port_;
     std::filesystem::path web_root_;
     ThreadSafeQueue<Event>& events_;
 
-    asio::io_context io_;   // Asio's event loop
-    std::thread thread_;    // the network thread that runs io_.run()
+    asio::io_context io_;  // Asio's event loop
+    std::thread thread_;   // the network thread that runs io_.run()
+    asio::ip::tcp::acceptor acceptor_;
 };
 
 // Returns this machine's LAN IPv4 address (e.g. "192.168.1.23"), or
