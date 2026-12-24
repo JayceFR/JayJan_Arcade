@@ -5,6 +5,8 @@
 // any direction, also up walls and upside down. When there is nothing to hold on
 // to, it falls until it touches something.
 
+namespace crater {
+
 class Terrain;
 
 struct Tank {
@@ -28,8 +30,10 @@ struct Tank {
     float aim_x = 0, aim_y = 0;      // right stick: direction, length 0 to 1
 
     bool armed = false;  // the aim stick is all the way out: letting go fires
-    float reload = 0;    // seconds until it can fire again
+    int facing = 1;      // last driving direction: 1 = its own right, -1 = left
 };
 
 // Moves the tank forward by dt seconds.
 void update_tank(Tank& tank, const Terrain& terrain, float dt);
+
+}  // namespace crater

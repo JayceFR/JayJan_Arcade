@@ -10,6 +10,7 @@
 #include "tank.hpp"
 #include "terrain.hpp"
 
+namespace crater {
 namespace {
 
 bool all_ok = true;
@@ -189,22 +190,43 @@ void maps() {
 
 // Has access to Battle's insides (see `friend` in battle.hpp).
 struct BattleTest {
-    // One player standing on a thin floor.
+    // Players 1, 2, ... count
+    static std::vector<Seat> seats(net::PlayerId count) {
+        std::vector<Seat> all;
+        for (net::PlayerId id = 1; id <= count; ++id) all.push_back({id, {}});
+        return all;
+    }
+    // Player 1 in the middle of a round, standing on a floor. Player 2 stands far away.
     static Battle on_floor(int thickness) {
-        Battle b(1);
+        Battle b(seats(2), 1);
         b.terrain_ = Terrain{};
         for (int x = 0; x < Terrain::kWidth; ++x) {
             for (int y = 120; y < 120 + thickness; ++y) b.terrain_.set(x, y, '#');
         }
-        b.add_player(1);
+        wait(b, rules::kCountdownSeconds + 0.1f);
         place(b, 1, 100, 110);
+        place(b, 2, 300, 110);
         wait(b, 1);
+        b.take_happenings();
         return b;
     }
     static void place(Battle& b, net::PlayerId id, float x, float y) {
-        b.tanks_[id] = Tank{};
-        b.tanks_[id].x = x;
-        b.tanks_[id].y = y;
+        b.players_[id].tank = Tank{};
+        b.players_[id].tank.x = x;
+        b.players_[id].tank.y = y;
+    }
+    static const Tank& tank(const Battle& b, net::PlayerId id) { return b.players().at(id).tank; }
+    static void shoot(Battle& b, net::PlayerId id, float x, float y) {
+        b.aim(id, x, y);
+        b.aim(id, 0, 0);
+    }
+    // Player 1 hits player 2, who is put 40 cells away.
+    static void hit_player_2(Battle& b) {
+        place(b, 1, 100, 110);
+        place(b, 2, 140, 110);
+        wait(b, 1);
+        shoot(b, 1, 1, 0);
+        wait(b, 0.6f);
     }
     static void wait(Battle& b, float seconds) {
         for (float t = 0; t < seconds; t += kDt) b.update(kDt);
@@ -226,14 +248,14 @@ struct BattleTest {
         b.aim(1, 0, 0);
         check(b.rockets().size() == 1 && b.rockets()[0].vx > 0 && b.rockets()[0].vy < 0,
               "all the way and letting go fires where it pointed");
-        b.aim(1, 1, 0);
-        b.aim(1, 0, 0);
-        check(b.rockets().size() == 1, "can't fire again while reloading");
-        wait(b, Rocket::kReloadSeconds + 0.1f);
-        const auto before = b.rockets().size();
-        b.aim(1, 1, 0);
-        b.aim(1, 0, 0);
-        check(b.rockets().size() == before + 1, "can fire again after that");
+
+        Battle c = on_floor(10);
+        for (int i = 0; i < 5; ++i) shoot(c, 1, 0, -1);
+        check(c.rockets().size() == 3 && c.players().at(1).shots == 0, "three shots right after each other, not more");
+        wait(c, rules::kReloadSeconds + 0.1f);
+        check(c.players().at(1).shots == 1, "one comes back after a while");
+        wait(c, rules::kReloadSeconds * 2);
+        check(c.players().at(1).shots == 3, "then the others, one at a time");
     }
 
     static void rockets() {
@@ -250,74 +272,121 @@ struct BattleTest {
         check(b.terrain().solid(210, 120) && b.terrain().solid(190, 120), "leaves a crater of the right size");
 
         Battle jump = on_floor(20);
-        const float floor_y = jump.tanks().at(1).y;
+        const float floor_y = tank(jump, 1).y;
         jump.aim(1, 0, 1);
         jump.aim(1, 0, 0);
         float highest = floor_y;
         for (int i = 0; i < 90; ++i) {
             jump.update(kDt);
-            highest = std::min(highest, jump.tanks().at(1).y);
+            highest = std::min(highest, tank(jump, 1).y);
         }
         std::cout << "        rocket jump height: " << floor_y - highest << " cells\n";
         check(floor_y - highest > 20 && floor_y - highest < 60, "shooting at the ground makes you jump");
         wait(jump, 2);
-        check(jump.tanks().at(1).on_ground, "and you land again");
+        check(tank(jump, 1).on_ground, "and you land again");
 
-        Battle duel = on_floor(20);
-        duel.add_player(2);
-        place(duel, 2, 160, 110);
-        wait(duel, 1);
-        duel.take_happenings();
-        const float x = duel.tanks().at(2).x;
-        duel.aim(1, 0.99f, -0.14f);
-        duel.aim(1, 0, 0);
-        wait(duel, 0.8f);
-        bool was_hit = false, hit_self = false;
-        for (const Happening& h : duel.take_happenings()) {
-            if (const auto* hit = std::get_if<TankHit>(&h)) (hit->id == 2 ? was_hit : hit_self) = true;
+        // From high up, fire down again and again: each shot kicks the tank up
+        Battle fall = on_floor(20), fly = on_floor(20);
+        place(fall, 1, 100, 30);
+        place(fly, 1, 100, 30);
+        for (int i = 0; i < 3; ++i) {
+            shoot(fly, 1, 0, 1);
+            wait(fly, 0.25f);
+            wait(fall, 0.25f);
         }
-        check(was_hit && !hit_self && duel.tanks().at(2).x > x + 3, "hits another tank and throws it away");
+        check(tank(fly, 1).y < tank(fall, 1).y - 20, "chained shots keep you in the air");
+        check(fly.players().at(1).hearts == 3 && jump.players().at(1).hearts == 3, "your own rockets don't hurt you");
     }
 
-    // Eight players firing everywhere for a minute, on several maps.
+    static void rounds() {
+        std::cout << "\nRounds\n";
+        Battle early(seats(8), 3);
+        shoot(early, 3, 1, 0);
+        check(early.phase() == Phase::Countdown && early.rockets().empty(), "no shooting during the countdown");
+
+        Battle b = on_floor(20);
+        const float x = 140;
+        hit_player_2(b);
+        check(b.players().at(2).hearts == 2 && tank(b, 2).x > x + 3, "a hit costs a heart and throws you away");
+        hit_player_2(b);
+        check(b.players().at(2).hearts == 1 && b.phase() == Phase::Playing, "two hits: still in");
+        hit_player_2(b);
+        check(!b.players().at(2).alive && b.phase() == Phase::Winner && b.winner() == net::PlayerId{1},
+              "three hits: out, and the last one standing wins");
+        wait(b, rules::kWinnerSeconds + 0.1f);
+        check(b.phase() == Phase::Over && b.winner() == net::PlayerId{1}, "then the round is over");
+
+        Battle quick = on_floor(20);
+        place(quick, 2, 130, 110);
+        wait(quick, 1);
+        for (int i = 0; i < 2; ++i) shoot(quick, 1, 1, 0);
+        wait(quick, 0.6f);
+        check(quick.players().at(2).hearts == 2, "two rockets at the same moment cost one heart");
+
+        Battle hole = on_floor(20);
+        hole.terrain_ = Terrain{};
+        place(hole, 2, 300, 10);
+        place(hole, 1, 100, 100);
+        wait(hole, 1.2f);
+        check(!hole.players().at(1).alive && hole.winner() == net::PlayerId{2}, "falling off the map is the end");
+
+        Battle lava = on_floor(20);
+        wait(lava, rules::kLavaDelay + (rules::kLavaStart - 120) / rules::kLavaSpeed + 5);
+        check(lava.phase() == Phase::Winner && !lava.winner(), "the lava gets everyone in the end: a draw");
+
+        Battle late = on_floor(20);
+        late.remove_player(2);
+        check(late.phase() == Phase::Winner && late.winner() == net::PlayerId{1}, "if the others leave you win");
+        late.remove_player(1);
+        check(late.phase() == Phase::Over && !late.winner(), "it stops when everybody has left");
+    }
+
+    // Whole rounds with eight players firing everywhere, on several maps.
     static void chaos() {
-        std::cout << "\nChaos (8 players, 10 maps)\n";
-        float deepest = 0;
-        std::size_t explosions = 0;
-        bool valid = true;
-        for (unsigned seed = 0; seed < 10; ++seed) {
+        std::cout << "\nWhole rounds (8 random players, 30 maps)\n";
+        float deepest = 0, shortest = 1000, longest = 0;
+        int missed_landing = 0, finished = 0;
+        for (unsigned seed = 0; seed < 30; ++seed) {
             std::mt19937 rng(seed);
             std::uniform_real_distribution<float> any(-1, 1);
-            Battle b(seed);
-            for (net::PlayerId id = 1; id <= 8; ++id) b.add_player(id);
-            for (int frame = 0; frame < 60 * 60; ++frame) {
+            Battle b(seats(8), seed);
+            wait(b, rules::kCountdownSeconds - 0.05f);
+            for (const auto& [id, player] : b.players()) missed_landing += !player.tank.on_ground;
+            float seconds = 0;
+            for (int frame = 0; b.phase() != Phase::Winner && frame < 60 * 200; ++frame) {
                 for (net::PlayerId id = 1; id <= 8; ++id) {
                     if ((frame + static_cast<int>(id) * 7) % 50 != 0) continue;
                     const float angle = any(rng) * 3.14159f;
                     b.drive(id, any(rng) > 0 ? 1.0f : -1.0f);
-                    b.aim(id, std::cos(angle), std::sin(angle));
-                    b.aim(id, 0, 0);
+                    shoot(b, id, std::cos(angle), std::sin(angle));
                 }
                 b.update(kDt);
-                for (const Happening& h : b.take_happenings()) explosions += std::holds_alternative<Exploded>(h);
-                for (const auto& [id, tank] : b.tanks()) {
-                    valid = valid && std::isfinite(tank.x) && std::isfinite(tank.y);
-                    if (frame % 5 == 0) deepest = std::max(deepest, Tank::kRadius - distance_to_ground(tank, b.terrain()));
+                seconds += kDt;
+                for (const auto& [id, player] : b.players()) {
+                    if (player.alive && frame % 5 == 0) deepest = std::max(deepest, Tank::kRadius - distance_to_ground(player.tank, b.terrain()));
                 }
             }
+            finished += b.phase() == Phase::Winner;
+            shortest = std::min(shortest, seconds);
+            longest = std::max(longest, seconds);
         }
-        std::cout << "        explosions: " << explosions << ", deepest: " << deepest << "\n";
-        check(valid && explosions > 1000, "everything keeps working");
+        std::cout << "        rounds took " << shortest << " to " << longest << " s, deepest: " << deepest << "\n";
+        check(finished == 30, "every round ends");
+        check(missed_landing == 0, "everyone has landed when the countdown ends");
         check(deepest < 0.6f, "nobody gets blown into the ground");
     }
 };
 
+}  // namespace crater
+
 int main() {
+    using namespace crater;
     grid();
     driving();
     maps();
     BattleTest::aiming();
     BattleTest::rockets();
+    BattleTest::rounds();
     BattleTest::chaos();
     std::cout << (all_ok ? "\nAll good.\n" : "\nSomething is broken: see FAIL above.\n");
     return all_ok ? 0 : 1;

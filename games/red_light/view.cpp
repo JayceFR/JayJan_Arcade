@@ -8,11 +8,13 @@
 
 #include "characters.hpp"
 
+namespace red_light {
+
 namespace {
 
 // Everything is drawn at this size, then scaled to the window.
-constexpr int kWidth = 1280;
-constexpr int kHeight = 720;
+constexpr int kWidth = Screen::kWidth;
+constexpr int kHeight = Screen::kHeight;
 constexpr float kFontSize = 16.0f;
 
 // Grid layout, in characters.
@@ -27,20 +29,6 @@ constexpr std::u32string_view kLegsStand = U" / \\ ";
 constexpr std::array<std::u32string_view, 2> kLegsWalk = {U" /  >", U"  |\\ "};
 
 constexpr Color kCaughtRed = {255, 40, 60, 255};
-constexpr Color kGold = {255, 230, 150, 255};
-
-Color mix(Color a, Color b, float t) {
-    t = std::clamp(t, 0.0f, 1.0f);
-    auto lerp = [t](unsigned char x, unsigned char y) {
-        return static_cast<unsigned char>(x + (y - x) * t);
-    };
-    return {lerp(a.r, b.r), lerp(a.g, b.g), lerp(a.b, b.b), lerp(a.a, b.a)};
-}
-
-Color neon(int index) {
-    const Neon& c = kColors[static_cast<std::size_t>(index)];
-    return {c.r, c.g, c.b, 255};
-}
 
 Color light_tint(Light light) {
     switch (light) {
@@ -54,13 +42,6 @@ Color light_tint(Light light) {
 // The light only matters while playing.
 Light shown_light(const Game& game) {
     return game.phase() == Phase::Playing ? game.light() : Light::Green;
-}
-
-// A fixed "random" number in [0, 1] for each grid position.
-float hash2(int x, int y) {
-    unsigned h = static_cast<unsigned>(x) * 374761393u + static_cast<unsigned>(y) * 668265263u;
-    h = (h ^ (h >> 13)) * 1274126177u;
-    return static_cast<float>(h ^ (h >> 16)) / 4294967295.0f;
 }
 
 // Smooth value noise in [0, 1].
@@ -98,19 +79,7 @@ void Grid::text(int x, int y, std::u32string_view s, Color color) {
 
 // ---- setup --------------------------------------------------------------------
 
-View::View(std::string join_url) : join_url_(std::move(join_url)) {
-    // A font image only contains the characters we ask for: ASCII, accented
-    // Latin letters (for names) and whatever the art uses.
-    std::vector<int> codepoints;
-    for (int c = 32; c < 127; ++c) codepoints.push_back(c);
-    for (int c = 0xA0; c < 0x180; ++c) codepoints.push_back(c);
-    for (const char32_t c : std::u32string_view(U"•░▒▓█┊╳✦‾")) codepoints.push_back(static_cast<int>(c));
-
-    font_ = LoadFontEx("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf", 64,
-                       codepoints.data(), static_cast<int>(codepoints.size()));
-    if (font_.texture.id == 0) font_ = GetFontDefault();
-    SetTextureFilter(font_.texture, TEXTURE_FILTER_BILINEAR);
-
+View::View(Screen& screen) : screen_(screen), font_(screen.font()) {
     cell_ = {MeasureTextEx(font_, "M", kFontSize, 0).x, kFontSize};
     grid_.resize(static_cast<int>(kWidth / cell_.x), static_cast<int>(kHeight / cell_.y));
 
@@ -122,7 +91,6 @@ View::View(std::string join_url) : join_url_(std::move(join_url)) {
 View::~View() {
     UnloadRenderTexture(final_);
     UnloadRenderTexture(scene_);
-    UnloadFont(font_);
 }
 
 // ---- helpers --------------------------------------------------------------------
@@ -338,7 +306,6 @@ void View::draw_lanes(const Game& game) {
         const int top = lane_of(game, id);
         const Color color = neon(player.look.color);
         grid_.text(1, top + 1, player.look.name, color);
-        if (game.phase() == Phase::Lobby && game.host() == id) grid_.text(1, top + 2, U"HOST", kGold);
         for (int x = kStartCol; x < finish; x += 2) grid_.put(x, top + 3, U'·', Fade(color, 0.15f));
     }
 }
@@ -446,18 +413,6 @@ void View::draw_centered(const std::string& text, float y, float size, Color col
 void View::draw_banner(const Game& game) {
     const float y = 9.5f * kFontSize;
     switch (game.phase()) {
-        case Phase::Lobby: {
-            draw_centered("RED LIGHT / GREEN LIGHT", y, 34, light_tint(Light::Green));
-            // Dark box so the text stays readable, to the right of the waiting players
-            DrawRectangle(170, 385, kWidth - 340, 125, Fade(Color{5, 5, 9, 255}, 0.8f));
-            draw_centered("Join on your phone:  " + join_url_, 400, 30, WHITE);
-            const std::string hint =
-                game.host() ? to_utf8(game.players().at(*game.host()).look.name) +
-                                  ", press START on your phone when everyone is in"
-                            : "The first phone to join is the host";
-            draw_centered(hint, 460, 22, kGold);
-            break;
-        }
         case Phase::Countdown:
             draw_centered("GET READY", y, 40, kGold);
             break;
@@ -472,6 +427,7 @@ void View::draw_banner(const Game& game) {
             }
             break;
         case Phase::Winner:
+        case Phase::Over:
             if (game.winner()) {
                 const Look& look = game.players().at(*game.winner()).look;
                 draw_centered(to_utf8(look.name) + " WINS!", y, 40, neon(look.color));
@@ -557,18 +513,15 @@ void View::compose() {
 }
 
 void View::present() {
-    const float window_w = static_cast<float>(GetScreenWidth());
-    const float window_h = static_cast<float>(GetScreenHeight());
-    const float scale = std::min(window_w / kWidth, window_h / kHeight);  // keep 16:9
-    const Rectangle target = {(window_w - kWidth * scale) / 2, (window_h - kHeight * scale) / 2,
-                              kWidth * scale, kHeight * scale};
     BeginDrawing();
     ClearBackground(BLACK);
     // Copy the picture as it is. Normal blending would apply its transparency a
     // second time and make everything darker.
     rlSetBlendFactors(RL_ONE, RL_ZERO, RL_FUNC_ADD);
     BeginBlendMode(BLEND_CUSTOM);
-    DrawTexturePro(final_.texture, {0, 0, kWidth, -kHeight}, target, {0, 0}, 0, WHITE);
+    DrawTexturePro(final_.texture, {0, 0, kWidth, -kHeight}, screen_.area(), {0, 0}, 0, WHITE);
     EndBlendMode();
     EndDrawing();
 }
+
+}  // namespace red_light

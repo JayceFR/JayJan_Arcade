@@ -16,14 +16,6 @@ std::string clip(std::string text) {
     return text;
 }
 
-const char* to_string(Orientation o) {
-    switch (o) {
-        case Orientation::Portrait: return "portrait";
-        case Orientation::Landscape: return "landscape";
-        default: return "any";
-    }
-}
-
 const char* to_string(Size s) {
     switch (s) {
         case Size::Big: return "big";
@@ -68,7 +60,6 @@ std::string layout_message(const Layout& layout) {
     }
     return json{{"type", "layout"},
                 {"title", layout.title},
-                {"orientation", to_string(layout.orientation)},
                 {"controls", controls}}
         .dump();
 }

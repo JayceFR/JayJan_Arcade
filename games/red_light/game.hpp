@@ -2,7 +2,9 @@
 // The rules of Red Light / Green Light. No drawing and no networking in here,
 // so the rules can be read, changed and tested on their own.
 //
-//   Lobby --host presses START--> Countdown (3, 2, 1) --> Playing --> Winner --> Lobby
+//   Countdown (3, 2, 1) --> Playing --> Winner --> Over
+//
+// One Game is one round. The lobby is the arcade's job.
 //
 // Everything runs on the game (main) thread.
 
@@ -10,14 +12,14 @@
 #include <map>
 #include <optional>
 #include <random>
-#include <string>
 #include <variant>
 #include <vector>
 
-#include "net/events.hpp"
+#include "minigame.hpp"
+
+namespace red_light {
 
 namespace rules {
-inline constexpr std::size_t kMaxPlayers = 8;
 inline constexpr float kTrackLength = 115.0f;    // steps from start to finish
 inline constexpr float kWalkSpeed = 7.0f;        // steps per second
 inline constexpr float kGrace = 0.35f;           // seconds after red before moving counts
@@ -27,16 +29,8 @@ inline constexpr float kCountdownSeconds = 3.0f;
 inline constexpr float kWinnerSeconds = 6.0f;
 }  // namespace rules
 
-enum class Phase { Lobby, Countdown, Playing, Winner };
+enum class Phase { Countdown, Playing, Winner, Over };
 enum class Light { Green, Warning, Red };
-
-// How a player looks: indexes into the tables in characters.hpp.
-struct Look {
-    std::u32string name;
-    int design = 0;
-    int hat = 0;
-    int color = 0;
-};
 
 struct Player {
     Look look;
@@ -69,14 +63,11 @@ using Happening = std::variant<PhaseChanged, LightChanged, PlayerCaught, PlayerW
 
 class Game {
 public:
-    explicit Game(unsigned seed = std::random_device{}()) : rng_(seed) {}
+    explicit Game(const std::vector<Seat>& seats, unsigned seed = std::random_device{}());
 
     // ---- what players do -----------------------------------------------------
-    bool add_player(net::PlayerId id);  // false if the game is full
     void remove_player(net::PlayerId id);
-    void set_look(net::PlayerId id, Look look);         // only in the lobby
     void set_holding(net::PlayerId id, bool holding);
-    void start(net::PlayerId who);                      // only the host, only in the lobby
 
     // Advances the game by dt seconds.
     void update(float dt);
@@ -89,7 +80,6 @@ public:
     float phase_time() const { return phase_t_; }  // seconds since the phase began
     Light light() const { return light_; }
     const std::map<net::PlayerId, Player>& players() const { return players_; }
-    std::optional<net::PlayerId> host() const;     // the longest-connected player
     std::optional<net::PlayerId> winner() const { return winner_; }
 
 private:
@@ -100,13 +90,15 @@ private:
     float random(float low, float high);
 
     std::mt19937 rng_;
-    std::map<net::PlayerId, Player> players_;  // sorted by id = by who joined first
+    std::map<net::PlayerId, Player> players_;
     std::vector<Happening> happenings_;
 
-    Phase phase_ = Phase::Lobby;
+    Phase phase_ = Phase::Countdown;
     float phase_t_ = 0;
     Light light_ = Light::Green;
     float light_t_ = 0;       // seconds since the light changed
     float light_length_ = 0;  // seconds until it changes again
     std::optional<net::PlayerId> winner_;
 };
+
+}  // namespace red_light

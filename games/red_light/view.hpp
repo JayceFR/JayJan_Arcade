@@ -17,6 +17,9 @@
 #include <raylib.h>
 
 #include "game.hpp"
+#include "screen.hpp"
+
+namespace red_light {
 
 struct Grid {
     struct Cell {
@@ -34,8 +37,7 @@ struct Grid {
 
 class View {
 public:
-    // The raylib window must already be open.
-    explicit View(std::string join_url);
+    explicit View(Screen& screen);
     ~View();
     View(const View&) = delete;
     View& operator=(const View&) = delete;
@@ -72,9 +74,9 @@ private:
     void compose();  // step 3
     void present();  // step 4
 
-    std::string join_url_;
+    Screen& screen_;
     std::mt19937 rng_{std::random_device{}()};
-    Font font_{};
+    const Font& font_;
     Vector2 cell_{};  // size of one character in pixels
     Grid grid_;
     RenderTexture2D scene_{}, final_{};
@@ -84,3 +86,5 @@ private:
     std::map<net::PlayerId, Motion> motion_;
     std::vector<Particle> particles_;
 };
+
+}  // namespace red_light

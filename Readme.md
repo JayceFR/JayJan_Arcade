@@ -13,7 +13,7 @@ sudo apt install build-essential cmake ninja-build \
 ```bash
 cmake --preset debug             # configure (first time downloads raylib + asio)
 cmake --build --preset debug     # compile
-./build/debug/games/red_light/red_light
+./build/debug/games/arcade/arcade
 ```
 
 Other presets: `release` (fast), `tsan` (finds data races), `asan` (finds memory bugs).
@@ -27,8 +27,10 @@ Phones must be on the same Wi-Fi. If they can't connect, allow the port: `sudo u
 
 ```
 net/                  networking library (HTTP + WebSocket server, written by hand)
+games/arcade/         the program: lobby, wins, voting, and starting the games
 games/red_light/      Red Light / Green Light
-games/crater/         Crater: tanks on destructible ground (in progress)
+games/crater/         Crater: last tank standing on destructible ASCII ground
+games/common/         characters, screen and lobby, shared by the games
 games/button_demo/    test game: one circle per player
 web/                  phone controller page (served to phones)
 cmake/                dependency downloads

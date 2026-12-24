@@ -4,58 +4,105 @@
 #include <cmath>
 #include <utility>
 
+namespace crater {
+
 namespace {
 constexpr float kMaxStep = 0.5f;        // rockets move at most half a cell between checks
 constexpr float kRocketRadius = 0.8f;
 constexpr float kOwnerSafeSeconds = 0.25f;  // a rocket can't hit its owner right away
 constexpr float kMaxAge = 8;
+constexpr float kMaxThrow = 150;        // fastest a tank can be thrown
 }  // namespace
-
-Battle::Battle(unsigned seed) : rng_(seed) { new_map(); }
 
 // ---- players ------------------------------------------------------------------
 
-void Battle::new_map() {
+Battle::Battle(const std::vector<Seat>& seats, unsigned seed) : rng_(seed), solo_(seats.size() == 1) {
     terrain_.generate(rng_());
-    rockets_.clear();
-    respawn_all();
+    for (const Seat& seat : seats) players_[seat.id].look = seat.look;
+    for (auto& [id, player] : players_) drop_in(player);
+    enter(Phase::Countdown);
 }
 
-void Battle::respawn_all() {
-    for (auto& [id, tank] : tanks_) respawn(tank);
+void Battle::remove_player(net::PlayerId id) {
+    players_.erase(id);
+    if (winner_ == id) winner_.reset();
+    if (players_.empty()) enter(Phase::Over);
+    if (phase_ == Phase::Playing) check_winner();
 }
 
-void Battle::add_player(net::PlayerId id) { respawn(tanks_[id]); }
-
-void Battle::remove_player(net::PlayerId id) { tanks_.erase(id); }
-
-// Drops the tank from the sky at a random place.
-void Battle::respawn(Tank& tank) {
-    tank = Tank{};
-    tank.x = std::uniform_real_distribution<float>(10, Terrain::kWidth - 10)(rng_);
-    tank.y = 4;
+// Drops the tank from the sky, above some ground and far from the others.
+void Battle::drop_in(Player& player) {
+    std::uniform_real_distribution<float> anywhere(10, Terrain::kWidth - 10);
+    float best_x = Terrain::kWidth / 2.0f, best_distance = -1;
+    for (int i = 0; i < 60; ++i) {
+        const float x = anywhere(rng_);
+        bool ground = false;  // not too far down, or the lava gets there first
+        for (int y = 0; y < Terrain::kHeight * 3 / 4 && !ground; ++y) ground = terrain_.solid(static_cast<int>(x), y);
+        if (!ground) continue;
+        float distance = 1000;
+        for (const auto& [id, other] : players_) {
+            if (&other != &player && other.alive) distance = std::min(distance, std::abs(other.tank.x - x));
+        }
+        if (distance > best_distance) {
+            best_distance = distance;
+            best_x = x;
+        }
+    }
+    player.tank = Tank{};
+    player.tank.x = best_x;
+    player.tank.y = 4;
+    player.alive = true;
 }
+
+// ---- rounds ---------------------------------------------------------------------
+
+void Battle::enter(Phase phase) {
+    phase_ = phase;
+    phase_t_ = 0;
+    happenings_.push_back(PhaseChanged{phase});
+}
+
+int Battle::alive_count() const {
+    return static_cast<int>(
+        std::count_if(players_.begin(), players_.end(), [](const auto& entry) { return entry.second.alive; }));
+}
+
+void Battle::check_winner() {
+    const int alive = alive_count();
+    if (alive > (solo_ ? 0 : 1)) return;
+    for (const auto& [id, player] : players_) {
+        if (player.alive) winner_ = id;
+    }
+    enter(Phase::Winner);
+}
+
+void Battle::die(net::PlayerId id, Player& player) {
+    player.alive = false;
+    player.hearts = 0;
+    happenings_.push_back(Died{id, player.tank.x, player.tank.y});
+}
+
+// ---- controls ---------------------------------------------------------------------
 
 void Battle::drive(net::PlayerId id, float stick_x) {
-    if (const auto it = tanks_.find(id); it != tanks_.end()) it->second.stick_x = stick_x;
+    if (const auto it = players_.find(id); it != players_.end()) it->second.tank.stick_x = stick_x;
 }
 
-// ---- aiming and firing ------------------------------------------------------------
-
 void Battle::aim(net::PlayerId id, float x, float y) {
-    const auto it = tanks_.find(id);
-    if (it == tanks_.end()) return;
-    Tank& tank = it->second;
+    const auto it = players_.find(id);
+    if (it == players_.end() || !it->second.alive) return;
+    Player& player = it->second;
+    Tank& tank = player.tank;
 
     const float pull = std::hypot(x, y);
     if (pull < 0.1f) {  // let go
-        if (tank.armed && tank.reload <= 0) fire(id, tank);
+        if (tank.armed && player.shots > 0 && phase_ == Phase::Playing) fire(id, player);
         tank.armed = false;
         tank.aim_x = tank.aim_y = 0;
         return;
     }
     const bool was_armed = tank.armed;
-    tank.armed = pull >= Rocket::kFullPull;
+    tank.armed = pull >= rules::kFullPull;
     tank.aim_x = x;
     tank.aim_y = y;
     if (tank.armed && !was_armed) happenings_.push_back(Armed{id});
@@ -70,12 +117,23 @@ Rocket Battle::launch(const Tank& tank, float direction_x, float direction_y) {
     return rocket;
 }
 
-void Battle::fire(net::PlayerId id, Tank& tank) {
+void Battle::fire(net::PlayerId id, Player& player) {
+    Tank& tank = player.tank;
     const float pull = std::hypot(tank.aim_x, tank.aim_y);
-    Rocket rocket = launch(tank, tank.aim_x / pull, tank.aim_y / pull);
+    const float dx = tank.aim_x / pull, dy = tank.aim_y / pull;
+    Rocket rocket = launch(tank, dx, dy);
     rocket.owner = id;
     rockets_.push_back(rocket);
-    tank.reload = Rocket::kReloadSeconds;
+    if (player.shots == rules::kShots) player.reload = rules::kReloadSeconds;
+    --player.shots;
+
+    // In the air, firing kicks the tank the other way. So shots can be chained to fly.
+    if (!tank.on_ground) {
+        // First stop any movement towards the shot, or the kick is wasted on braking
+        const float towards = std::max(0.0f, tank.vx * dx + tank.vy * dy);
+        tank.vx -= dx * (towards + rules::kRecoil);
+        tank.vy -= dy * (towards + rules::kRecoil);
+    }
     happenings_.push_back(Fired{id});
 }
 
@@ -94,9 +152,9 @@ bool Battle::move_rocket(Rocket& rocket, float dt) {
 
         bool hit = terrain_.solid(static_cast<int>(std::floor(rocket.x)),
                                   static_cast<int>(std::floor(rocket.y)));
-        for (const auto& [id, tank] : tanks_) {
-            if (id == rocket.owner && rocket.age < kOwnerSafeSeconds) continue;
-            if (std::hypot(rocket.x - tank.x, rocket.y - tank.y) < Tank::kRadius + kRocketRadius) hit = true;
+        for (const auto& [id, player] : players_) {
+            if (!player.alive || (id == rocket.owner && rocket.age < kOwnerSafeSeconds)) continue;
+            if (std::hypot(rocket.x - player.tank.x, rocket.y - player.tank.y) < Tank::kRadius + kRocketRadius) hit = true;
         }
         if (hit) {
             explode(rocket);
@@ -104,8 +162,7 @@ bool Battle::move_rocket(Rocket& rocket, float dt) {
         }
     }
     // Off the top is fine, it comes back down
-    return rocket.age < kMaxAge && rocket.x > -5 && rocket.x < Terrain::kWidth + 5 &&
-           rocket.y < Terrain::kHeight + 5;
+    return rocket.age < kMaxAge && rocket.y < lava_ + 2 && rocket.x > -5 && rocket.x < Terrain::kWidth + 5;
 }
 
 void Battle::explode(const Rocket& rocket) {
@@ -126,7 +183,9 @@ void Battle::explode(const Rocket& rocket) {
 
     // Throw tanks away from the blast. That includes the one who fired: shooting at
     // the ground is how you jump.
-    for (auto& [id, tank] : tanks_) {
+    for (auto& [id, player] : players_) {
+        if (!player.alive) continue;
+        Tank& tank = player.tank;
         const float dx = tank.x - rocket.x, dy = tank.y - rocket.y;
         const float distance = std::hypot(dx, dy);
         if (distance > Rocket::kPushRadius) continue;
@@ -146,19 +205,71 @@ void Battle::explode(const Rocket& rocket) {
         tank.on_ground = false;
         tank.vx += vx;
         tank.vy += vy;
-        happenings_.push_back(TankHit{id, rocket.owner});
+        const float speed = std::hypot(tank.vx, tank.vy);
+        if (speed > kMaxThrow) {  // several blasts at once shouldn't shoot it off the map
+            tank.vx *= kMaxThrow / speed;
+            tank.vy *= kMaxThrow / speed;
+        }
+
+        // Your own rockets only throw you, they don't hurt
+        if (id == rocket.owner || distance > Rocket::kHurtRadius || player.safe > 0) continue;
+        if (phase_ != Phase::Playing) continue;
+        --player.hearts;
+        player.safe = rules::kSafeSeconds;
+        happenings_.push_back(HeartLost{id});
+        if (player.hearts <= 0) die(id, player);
     }
 }
 
 // ---- every frame ----------------------------------------------------------------------
 
-void Battle::update(float dt) {
-    for (auto& [id, tank] : tanks_) {
-        tank.reload = std::max(0.0f, tank.reload - dt);
+void Battle::update_player(net::PlayerId id, Player& player, float dt) {
+    player.safe = std::max(0.0f, player.safe - dt);
+
+    // Shots come back one at a time
+    if (player.shots < rules::kShots) {
+        player.reload -= dt;
+        if (player.reload <= 0) {
+            ++player.shots;
+            player.reload = rules::kReloadSeconds;
+        }
+    }
+
+    Tank& tank = player.tank;
+    if (phase_ == Phase::Countdown) {  // land, but don't drive off yet
+        const float stick = std::exchange(tank.stick_x, 0.0f);
         update_tank(tank, terrain_, dt);
-        if (tank.y > Terrain::kHeight + 10) respawn(tank);  // fell out of the world
+        tank.stick_x = stick;
+        if (tank.y > lava_) drop_in(player);  // missed the ground: try again
+        return;
+    }
+    update_tank(tank, terrain_, dt);
+    if (phase_ == Phase::Playing && tank.y + Tank::kRadius * 0.5f > lava_) die(id, player);
+}
+
+void Battle::update(float dt) {
+    phase_t_ += dt;
+
+    if (phase_ == Phase::Playing && phase_t_ > rules::kLavaDelay) {
+        lava_ = std::max(rules::kLavaTop, lava_ - rules::kLavaSpeed * dt);
+    }
+    for (auto& [id, player] : players_) {
+        if (player.alive) update_player(id, player, dt);
     }
     std::erase_if(rockets_, [&](Rocket& rocket) { return !move_rocket(rocket, dt); });
+
+    switch (phase_) {
+        case Phase::Countdown:
+            if (phase_t_ >= rules::kCountdownSeconds) enter(Phase::Playing);
+            break;
+        case Phase::Playing: check_winner(); break;
+        case Phase::Winner:
+            if (phase_t_ >= rules::kWinnerSeconds) enter(Phase::Over);
+            break;
+        case Phase::Over: break;
+    }
 }
 
 std::vector<Happening> Battle::take_happenings() { return std::exchange(happenings_, {}); }
+
+}  // namespace crater

@@ -52,7 +52,15 @@
   }
   #controls > * { flex-shrink: 0; }
   .btn, .stick { touch-action: none; }
-  body.landscape #controls { flex-direction: row; flex-wrap: wrap; justify-content: space-around; }
+  /* The controls fit however the phone is held. Sticks are always side by side, one for
+     each thumb: low down on an upright phone, in the middle on a sideways one. */
+  #controls.sticks { flex-flow: row wrap; justify-content: space-around; align-content: center; }
+  @media (orientation: portrait) {
+    #controls.sticks { align-content: flex-end; padding-bottom: 14vh; }
+  }
+  @media (orientation: landscape) {
+    #controls:not(.form) { flex-flow: row wrap; justify-content: space-evenly; align-content: center; }
+  }
 
   /* ---- buttons ---- */
   .btn {
@@ -77,7 +85,7 @@
 
   /* ---- joystick ---- */
   .stick {
-    width: 48vmin; height: 48vmin; border-radius: 50%; position: relative;
+    width: min(43vw, 60vh); height: min(43vw, 60vh); border-radius: 50%; position: relative;
     border: 3px solid var(--dim);
     background: radial-gradient(circle, rgba(43,230,255,0.08), transparent 70%);
   }
@@ -108,7 +116,7 @@
   .chip.selected { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 10px var(--accent); }
   .label { text-align: center; color: var(--fg); white-space: pre-wrap; }
 
-  /* ---- overlay (connecting / waiting / rotate) ---- */
+  /* ---- overlay (connecting / waiting) ---- */
   #overlay {
     position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
     flex-direction: column; gap: 1em; text-align: center; padding: 2em;
@@ -136,6 +144,7 @@ const $ = (id) => document.getElementById(id);
 
 let ws = null;
 let currentLayout = null;
+let restored = false;    // did any field get its value from an earlier time?
 let fields = {};          // field id -> () => current value (for submit buttons)
 
 // ---------------------------------------------------------------- overlay
@@ -179,16 +188,21 @@ function handle(message) {
 function render(layout) {
   currentLayout = layout;
   fields = {};
+  restored = false;
   $("title").textContent = layout.title || "";
-  document.body.classList.toggle("landscape", layout.orientation === "landscape");
 
   const container = $("controls");
+  const has = (...kinds) => (layout.controls || []).some((c) => kinds.includes(c.kind));
+  container.className = has("joystick") ? "sticks" : has("text", "choice") ? "form" : "";
   container.replaceChildren();
   for (const control of layout.controls || []) {
     const element = makeControl(control);
     if (element) container.appendChild(element);
   }
-  checkOrientation();
+  // Tell the laptop what this phone remembers, so a player keeps their name and
+  // character in every game without choosing again.
+  if (restored) submitForm("restored");
+  hideOverlay();
 }
 
 function makeControl(control) {
@@ -300,10 +314,9 @@ function makeTextField(spec) {
   input.maxLength = spec.maxLength || 12;
   input.placeholder = spec.placeholder || "";
   input.autocomplete = "off";
-  // remember what the player typed last time (e.g. their name)
-  const storageKey = "arcade-field-" + spec.id;
-  input.value = localStorage.getItem(storageKey) || "";
-  input.addEventListener("input", () => localStorage.setItem(storageKey, input.value));
+  input.value = remembered(spec.id) || "";
+  if (input.value) restored = true;
+  input.addEventListener("input", () => { remember(spec.id, input.value); submitSoon(); });
   wrapper.append(caption, input);
   fields[spec.id] = () => input.value.trim();
   return wrapper;
@@ -317,6 +330,11 @@ function makeChoice(spec) {
   const chips = document.createElement("div");
   chips.className = "chips";
   let selected = spec.selected || 0;
+  const before = Number(remembered(spec.id) ?? NaN);
+  if (Number.isInteger(before) && before >= 0 && before < (spec.options || []).length) {
+    selected = before;
+    restored = true;
+  }
   (spec.options || []).forEach((option, index) => {
     const chip = document.createElement("button");
     chip.className = "chip" + (index === selected ? " selected" : "");
@@ -324,6 +342,8 @@ function makeChoice(spec) {
     chip.addEventListener("click", () => {
       selected = index;
       chips.querySelectorAll(".chip").forEach((c, i) => c.classList.toggle("selected", i === index));
+      remember(spec.id, String(index));
+      submitSoon();
     });
     chips.appendChild(chip);
   });
@@ -332,23 +352,29 @@ function makeChoice(spec) {
   return wrapper;
 }
 
+// What the player chose is kept on the phone. (Reading or writing can fail when the
+// browser blocks storage, e.g. in private mode. Then it's just not remembered.)
+function remembered(id) {
+  try { return localStorage.getItem("arcade-field-" + id); } catch { return null; }
+}
+function remember(id, value) {
+  try { localStorage.setItem("arcade-field-" + id, value); } catch { /* not remembered */ }
+}
+
+// Sends the form shortly after a change, so the big screen follows along.
+let submitTimer = null;
+function submitSoon() {
+  clearTimeout(submitTimer);
+  submitTimer = setTimeout(() => { if (Object.keys(fields).length) submitForm("changed"); }, 150);
+}
+
 function submitForm(buttonId) {
   const values = {};
   for (const [id, read] of Object.entries(fields)) values[id] = read();
   send({ type: "form", id: buttonId, values });
 }
 
-// ---------------------------------------------------------------- orientation / fullscreen
-function checkOrientation() {
-  if (!currentLayout) return;
-  const portraitScreen = innerHeight > innerWidth;
-  const wants = currentLayout.orientation;
-  if (wants === "landscape" && portraitScreen) showOverlay("↻  Turn your phone sideways");
-  else if (wants === "portrait" && !portraitScreen) showOverlay("↻  Turn your phone upright");
-  else hideOverlay();
-}
-addEventListener("resize", checkOrientation);
-
+// ---------------------------------------------------------------- fullscreen
 // Go fullscreen on the first touch (Android; iPhones ignore this).
 document.addEventListener("pointerdown", () => {
   const el = document.documentElement;
@@ -363,16 +389,16 @@ function logLine(text) {
 // ---------------------------------------------------------------- start
 if (DEMO) {
   const demos = {
-    button: { type: "layout", title: "RED LIGHT", orientation: "portrait", controls: [
+    button: { type: "layout", title: "RED LIGHT", controls: [
       { kind: "button", id: "walk", label: "HOLD TO WALK", style: "hold", size: "huge", color: "#2be6ff" } ] },
-    pad: { type: "layout", title: "DEMO PAD", orientation: "landscape", controls: [
+    pad: { type: "layout", title: "DEMO PAD", controls: [
       { kind: "joystick", id: "move" },
       { kind: "button", id: "jump", label: "JUMP", size: "big" },
       { kind: "button", id: "dash", label: "DASH", size: "big", color: "#ff3cac" } ] },
-    twin: { type: "layout", title: "TWO STICKS", orientation: "landscape", controls: [
+    twin: { type: "layout", title: "TWO STICKS", controls: [
       { kind: "joystick", id: "move", label: "DRIVE" },
       { kind: "joystick", id: "aim", label: "AIM" } ] },
-    lobby: { type: "layout", title: "JOIN THE GAME", orientation: "portrait", controls: [
+    lobby: { type: "layout", title: "JOIN THE GAME", controls: [
       { kind: "text", id: "name", label: "Your name", placeholder: "e.g. Ben", maxLength: 10 },
       { kind: "choice", id: "character", label: "Character",
         options: ["[o_o] BOLT", "(¬_¬) SHADE", "(×_×) BONES", "(o.o) NEKO", "(O_O) ZORG", "[-=-] SIR", "(° °) BOO", "(ò_ó) IMP"] },

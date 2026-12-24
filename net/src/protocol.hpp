@@ -3,7 +3,7 @@
 // Pure functions, no networking, easy to test.
 //
 // laptop -> phone
-//   {"type":"layout","title":"...","orientation":"any|portrait|landscape","controls":[...]}
+//   {"type":"layout","title":"...","controls":[...]}
 //   {"type":"status","text":"..."}
 //   {"type":"vibrate","ms":200}
 //
@@ -11,6 +11,8 @@
 //   {"type":"button","id":"walk","down":true}
 //   {"type":"stick","id":"move","x":0.3,"y":-0.8}
 //   {"type":"form","id":"ready","values":{"name":"Ben","character":"3"}}
+//     id is the submit button, or "changed" after any change, or "restored" when the
+//     phone filled in what it remembered from an earlier game
 
 #include <optional>
 #include <string>

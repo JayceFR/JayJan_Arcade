@@ -3,17 +3,19 @@
 // Reads the battle, never changes it.
 
 #include <random>
-#include <string>
+#include <string_view>
 #include <vector>
 
 #include <raylib.h>
 
 #include "battle.hpp"
+#include "screen.hpp"
+
+namespace crater {
 
 class View {
 public:
-    // The raylib window must already be open.
-    explicit View(std::string join_url);
+    explicit View(Screen& screen);
     ~View();
     View(const View&) = delete;
     View& operator=(const View&) = delete;
@@ -33,24 +35,22 @@ private:
 
     float rnd(float low, float high);
     void explode(const Exploded& explosion);
+    void burst(float x, float y, int count, float speed, std::string_view symbols, Color inner, Color outer);
     void draw_rocket(const Rocket& rocket);
     void draw_aim(const Tank& tank, Color color);
-    void draw_sky();
     void paint_terrain(const Terrain& terrain);  // into terrain_picture_
-    void draw_tank(net::PlayerId id, const Tank& tank);
-    void draw_text(const std::string& text, float x, float y, float size, Color color);
-    // Centred on (x, y) and turned by `degrees`.
-    void draw_turned(const char* text, float x, float y, float degrees, float size, Color color);
-    Rectangle picture_on_window() const;
+    void draw_player(const Player& player);
+    void draw_lava(float row);
+    void draw_round_text(const Battle& battle);
 
-    std::string join_url_;
+    Screen& screen_;
     std::mt19937 rng_{std::random_device{}()};
     std::vector<Particle> particles_;
-    float shake_ = 0, smoke_timer_ = 0;
-    Font font_{};
-    RenderTexture2D scene_{};
+    float time_ = 0, shake_ = 0, smoke_timer_ = 0;
     // Drawing thousands of characters is slow, so the terrain is painted once and
     // reused until it changes.
     RenderTexture2D terrain_picture_{};
     unsigned painted_version_ = 0;
 };
+
+}  // namespace crater

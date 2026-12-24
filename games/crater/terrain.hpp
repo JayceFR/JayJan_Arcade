@@ -9,6 +9,8 @@
 #include <cstddef>
 #include <vector>
 
+namespace crater {
+
 class Terrain {
 public:
     static constexpr int kWidth = 320;
@@ -36,3 +38,5 @@ private:
     std::vector<char> cells_;
     unsigned version_ = 0;
 };
+
+}  // namespace crater

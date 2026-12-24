@@ -5,6 +5,8 @@
 
 #include "terrain.hpp"
 
+namespace crater {
+
 namespace {
 
 constexpr float kReach = 1.6f;      // how far the treads can hold on across a gap
@@ -79,6 +81,7 @@ void choose_direction(Tank& tank) {
     tank.direction = 0;
     if (tank.stick_x > kStickDeadZone) tank.direction = 1;
     if (tank.stick_x < -kStickDeadZone) tank.direction = -1;
+    if (tank.direction != 0) tank.facing = tank.direction;
 }
 
 void drive(Tank& tank, const Terrain& terrain, float distance) {
@@ -158,3 +161,5 @@ void update_tank(Tank& tank, const Terrain& terrain, float dt) {
         face_ground(tank, below, std::min(1.0f, dt * 6));
     }
 }
+
+}  // namespace crater

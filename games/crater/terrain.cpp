@@ -6,6 +6,8 @@
 #include <string>
 #include <string_view>
 
+namespace crater {
+
 // ---- the grid -----------------------------------------------------------------
 
 char Terrain::at(int x, int y) const {
@@ -236,3 +238,5 @@ void Terrain::generate(unsigned seed) {
     scatter("o", 2, 500, 9, 11, 9, 11);
     scatter("*", 4, 500, 1, 1, 1, 1);
 }
+
+}  // namespace crater

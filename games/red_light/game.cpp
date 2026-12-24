@@ -3,64 +3,23 @@
 #include <algorithm>
 #include <utility>
 
-#include "characters.hpp"
+namespace red_light {
 
 // ---- players ------------------------------------------------------------------
 
-bool Game::add_player(net::PlayerId id) {
-    if (players_.size() >= rules::kMaxPlayers) return false;
-
-    // First value in [0, count) that nobody uses yet, so newcomers look unique.
-    auto first_unused = [this](std::size_t count, int Look::* field) {
-        for (int i = 0; i < static_cast<int>(count); ++i) {
-            const bool taken = std::any_of(players_.begin(), players_.end(), [&](const auto& entry) {
-                return entry.second.look.*field == i;
-            });
-            if (!taken) return i;
-        }
-        return 0;
-    };
-
-    Player player;
-    player.look.design = first_unused(kDesigns.size(), &Look::design);
-    player.look.color = first_unused(kColors.size(), &Look::color);
-    player.look.name = kDesigns[static_cast<std::size_t>(player.look.design)].name;
-    players_[id] = player;
-    return true;
+Game::Game(const std::vector<Seat>& seats, unsigned seed) : rng_(seed) {
+    for (const Seat& seat : seats) players_[seat.id].look = seat.look;
+    enter(Phase::Countdown);
 }
 
 void Game::remove_player(net::PlayerId id) {
     players_.erase(id);
     if (winner_ == id) winner_.reset();
-    if (players_.empty() && phase_ != Phase::Lobby) enter(Phase::Lobby);
-}
-
-void Game::set_look(net::PlayerId id, Look look) {
-    const auto it = players_.find(id);
-    if (it == players_.end() || phase_ != Phase::Lobby) return;
-
-    // These numbers come from a phone, so never trust them as array indexes.
-    auto valid = [](int& index, std::size_t count) {
-        index = std::clamp(index, 0, static_cast<int>(count) - 1);
-    };
-    valid(look.design, kDesigns.size());
-    valid(look.hat, kHats.size());
-    valid(look.color, kColors.size());
-    if (look.name.empty()) look.name = kDesigns[static_cast<std::size_t>(look.design)].name;
-    it->second.look = std::move(look);
+    if (players_.empty()) enter(Phase::Over);
 }
 
 void Game::set_holding(net::PlayerId id, bool holding) {
     if (const auto it = players_.find(id); it != players_.end()) it->second.holding = holding;
-}
-
-void Game::start(net::PlayerId who) {
-    if (phase_ == Phase::Lobby && host() == who) enter(Phase::Countdown);
-}
-
-std::optional<net::PlayerId> Game::host() const {
-    if (players_.empty()) return std::nullopt;
-    return players_.begin()->first;  // ids only go up, so the smallest joined first
 }
 
 // ---- phases ---------------------------------------------------------------------
@@ -70,15 +29,6 @@ void Game::enter(Phase phase) {
     phase_t_ = 0;
     happenings_.push_back(PhaseChanged{phase});
 
-    if (phase == Phase::Lobby || phase == Phase::Countdown) {
-        winner_.reset();
-        light_ = Light::Green;
-        for (auto& [id, player] : players_) {  // back to the start line, keep the look
-            const Look look = player.look;
-            player = Player{};
-            player.look = look;
-        }
-    }
     if (phase == Phase::Playing) set_light(Light::Green);
 }
 
@@ -86,9 +36,6 @@ void Game::update(float dt) {
     phase_t_ += dt;
 
     switch (phase_) {
-        case Phase::Lobby:
-            break;  // waiting for the host
-
         case Phase::Countdown:
             if (phase_t_ >= rules::kCountdownSeconds) enter(Phase::Playing);
             break;
@@ -112,7 +59,10 @@ void Game::update(float dt) {
         }
 
         case Phase::Winner:
-            if (phase_t_ >= rules::kWinnerSeconds) enter(Phase::Lobby);
+            if (phase_t_ >= rules::kWinnerSeconds) enter(Phase::Over);
+            break;
+
+        case Phase::Over:
             break;
     }
 }
@@ -181,3 +131,5 @@ std::vector<Happening> Game::take_happenings() {
 float Game::random(float low, float high) {
     return std::uniform_real_distribution<float>(low, high)(rng_);
 }
+
+}  // namespace red_light

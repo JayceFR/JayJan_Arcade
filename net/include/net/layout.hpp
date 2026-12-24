@@ -17,7 +17,6 @@
 
 namespace net {
 
-enum class Orientation { Any, Portrait, Landscape };
 enum class ButtonStyle { Tap, Hold };  // only changes the look/feel; both send down + up
 enum class Size { Normal, Big, Huge };
 
@@ -57,20 +56,11 @@ using Control = std::variant<ButtonSpec, JoystickSpec, TextFieldSpec, ChoiceSpec
 
 struct Layout {
     std::string title;
-    Orientation orientation = Orientation::Any;
     std::vector<Control> controls;
 
     // Builder helpers: each returns *this so calls can be chained.
     Layout& set_title(std::string text) {
         title = std::move(text);
-        return *this;
-    }
-    Layout& landscape() {
-        orientation = Orientation::Landscape;
-        return *this;
-    }
-    Layout& portrait() {
-        orientation = Orientation::Portrait;
         return *this;
     }
     Layout& button(std::string id, std::string label, ButtonStyle style = ButtonStyle::Tap,
