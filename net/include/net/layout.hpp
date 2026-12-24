@@ -32,6 +32,7 @@ struct ButtonSpec {
 
 struct JoystickSpec {
     std::string id;
+    std::string label;  // shown in the middle of the stick, may be empty
 };
 
 struct TextFieldSpec {
@@ -83,8 +84,8 @@ struct Layout {
                                          std::move(color), true});
         return *this;
     }
-    Layout& joystick(std::string id) {
-        controls.emplace_back(JoystickSpec{std::move(id)});
+    Layout& joystick(std::string id, std::string label = {}) {
+        controls.emplace_back(JoystickSpec{std::move(id), std::move(label)});
         return *this;
     }
     Layout& text_field(std::string id, std::string label, std::string placeholder = {},

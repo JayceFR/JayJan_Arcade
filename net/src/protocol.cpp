@@ -42,7 +42,7 @@ json to_json(const ButtonSpec& b) {
             {"color", b.color},
             {"submit", b.submit}};
 }
-json to_json(const JoystickSpec& j) { return {{"kind", "joystick"}, {"id", j.id}}; }
+json to_json(const JoystickSpec& j) { return {{"kind", "joystick"}, {"id", j.id}, {"label", j.label}}; }
 json to_json(const TextFieldSpec& t) {
     return {{"kind", "text"},
             {"id", t.id},

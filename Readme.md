@@ -28,6 +28,7 @@ Phones must be on the same Wi-Fi. If they can't connect, allow the port: `sudo u
 ```
 net/                  networking library (HTTP + WebSocket server, written by hand)
 games/red_light/      Red Light / Green Light
+games/crater/         Crater: tanks on destructible ground (in progress)
 games/button_demo/    test game: one circle per player
 web/                  phone controller page (served to phones)
 cmake/                dependency downloads

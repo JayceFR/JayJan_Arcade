@@ -48,4 +48,5 @@ target_compile_options(arcade_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshad
 add_subdirectory(net)                # static library: networking
 add_subdirectory(games/button_demo)  # executable: first test "game"
 add_subdirectory(games/red_light)    # Red Light / Green Light
+add_subdirectory(games/crater)       # Crater: tanks on destructible ground
 add_subdirectory(experiments)        # scratch programs: one per .cpp file
