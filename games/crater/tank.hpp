@@ -26,11 +26,10 @@ struct Tank {
     float driven = 0;               // total distance, for the rolling treads
 
     // Set from the player's phone:
-    float stick_x = 0, stick_y = 0;  // left stick: only left/right matters
-    float aim_x = 0, aim_y = 0;      // right stick: direction, length 0 to 1
+    int steer = 0;               // 1 = its own right, -1 = its own left, 0 = stop
+    float aim_x = 0, aim_y = 0;  // the aim stick. (0, 0) = not aiming
 
-    bool armed = false;  // the aim stick is all the way out: letting go fires
-    int facing = 1;      // last driving direction: 1 = its own right, -1 = left
+    int facing = 1;  // last driving direction: 1 = its own right, -1 = left
 };
 
 // Moves the tank forward by dt seconds.

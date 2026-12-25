@@ -26,7 +26,7 @@ inline constexpr int kHearts = 3;
 inline constexpr int kShots = 3;                 // rockets you can fire quickly after each other
 inline constexpr float kReloadSeconds = 1.4f;    // to get ONE shot back
 inline constexpr float kSafeSeconds = 0.8f;      // after losing a heart
-inline constexpr float kFullPull = 0.92f;        // the aim stick is "all the way" from here
+inline constexpr float kNoAim = 0.05f;           // this close to the middle, the stick has no direction
 inline constexpr float kRecoil = 55;             // firing in the air pushes you the other way
 
 inline constexpr float kCountdownSeconds = 3;
@@ -86,10 +86,7 @@ struct Died {
     net::PlayerId id;
     float x, y;
 };
-struct Armed {  // the aim stick reached the end: letting go now fires
-    net::PlayerId id;
-};
-using Happening = std::variant<PhaseChanged, Fired, Exploded, HeartLost, Died, Armed>;
+using Happening = std::variant<PhaseChanged, Fired, Exploded, HeartLost, Died>;
 
 class Battle {
 public:
@@ -97,10 +94,10 @@ public:
 
     void remove_player(net::PlayerId id);
 
-    void drive(net::PlayerId id, float stick_x);
+    void drive(net::PlayerId id, int steer);  // 1 = right, -1 = left, 0 = stop
 
-    // The aim stick moved. Pulling it all the way and letting go fires. Letting go
-    // from anywhere else cancels, so players can aim in peace.
+    // The aim stick moved. (0, 0) means it was let go: that always fires, however far
+    // it was pulled, in the last direction it pointed.
     void aim(net::PlayerId id, float x, float y);
 
     void update(float dt);

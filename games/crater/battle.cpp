@@ -84,8 +84,8 @@ void Battle::die(net::PlayerId id, Player& player) {
 
 // ---- controls ---------------------------------------------------------------------
 
-void Battle::drive(net::PlayerId id, float stick_x) {
-    if (const auto it = players_.find(id); it != players_.end()) it->second.tank.stick_x = stick_x;
+void Battle::drive(net::PlayerId id, int steer) {
+    if (const auto it = players_.find(id); it != players_.end()) it->second.tank.steer = steer;
 }
 
 void Battle::aim(net::PlayerId id, float x, float y) {
@@ -94,18 +94,15 @@ void Battle::aim(net::PlayerId id, float x, float y) {
     Player& player = it->second;
     Tank& tank = player.tank;
 
-    const float pull = std::hypot(x, y);
-    if (pull < 0.1f) {  // let go
-        if (tank.armed && player.shots > 0 && phase_ == Phase::Playing) fire(id, player);
-        tank.armed = false;
+    if (x == 0 && y == 0) {  // let go
+        const bool aiming = tank.aim_x != 0 || tank.aim_y != 0;
+        if (aiming && player.shots > 0 && phase_ == Phase::Playing) fire(id, player);
         tank.aim_x = tank.aim_y = 0;
         return;
     }
-    const bool was_armed = tank.armed;
-    tank.armed = pull >= rules::kFullPull;
+    if (std::hypot(x, y) < rules::kNoAim) return;  // keeps the last direction
     tank.aim_x = x;
     tank.aim_y = y;
-    if (tank.armed && !was_armed) happenings_.push_back(Armed{id});
 }
 
 Rocket Battle::launch(const Tank& tank, float direction_x, float direction_y) {
@@ -237,9 +234,9 @@ void Battle::update_player(net::PlayerId id, Player& player, float dt) {
 
     Tank& tank = player.tank;
     if (phase_ == Phase::Countdown) {  // land, but don't drive off yet
-        const float stick = std::exchange(tank.stick_x, 0.0f);
+        const int steer = std::exchange(tank.steer, 0);
         update_tank(tank, terrain_, dt);
-        tank.stick_x = stick;
+        tank.steer = steer;
         if (tank.y > lava_) drop_in(player);  // missed the ground: try again
         return;
     }

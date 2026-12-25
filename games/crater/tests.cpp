@@ -48,7 +48,7 @@ Tank tank_at(float x, float y) {
 float run(Tank& tank, const Terrain& t, float seconds, float way = 0) {
     float deepest = 0;
     for (float time = 0; time < seconds; time += kDt) {
-        tank.stick_x = way;
+        tank.steer = way;
         update_tank(tank, t, kDt);
         deepest = std::max(deepest, Tank::kRadius - distance_to_ground(tank, t));
     }
@@ -235,19 +235,21 @@ struct BattleTest {
     static void aiming() {
         std::cout << "\nAiming\n";
         Battle b = on_floor(10);
-        b.aim(1, 0.6f, 0);
         b.aim(1, 0, 0);
-        check(b.rockets().empty(), "letting go halfway doesn't fire");
+        check(b.rockets().empty(), "letting go without aiming does nothing");
         b.aim(1, 1, 0);
-        b.aim(1, 0.5f, 0);
-        b.aim(1, 0, 0);
-        check(b.rockets().empty(), "pulling back first cancels");
-        b.aim(1, 0.5f, 0);
         b.aim(1, 0.7f, -0.7f);
-        check(b.rockets().empty(), "holding it at the end only aims");
+        check(b.rockets().empty(), "holding it only aims");
         b.aim(1, 0, 0);
         check(b.rockets().size() == 1 && b.rockets()[0].vx > 0 && b.rockets()[0].vy < 0,
-              "all the way and letting go fires where it pointed");
+              "letting go fires where it pointed");
+        b.aim(1, -0.1f, 0);
+        b.aim(1, 0, 0);
+        check(b.rockets().size() == 2 && b.rockets()[1].vx == -Rocket::kSpeed, "a tiny pull fires just as hard");
+        b.aim(1, 0, -1);
+        b.aim(1, 0.01f, 0.01f);
+        b.aim(1, 0, 0);
+        check(b.rockets().size() == 3 && b.rockets()[2].vy < 0, "back in the middle it keeps the last direction");
 
         Battle c = on_floor(10);
         for (int i = 0; i < 5; ++i) shoot(c, 1, 0, -1);
@@ -357,7 +359,7 @@ struct BattleTest {
                 for (net::PlayerId id = 1; id <= 8; ++id) {
                     if ((frame + static_cast<int>(id) * 7) % 50 != 0) continue;
                     const float angle = any(rng) * 3.14159f;
-                    b.drive(id, any(rng) > 0 ? 1.0f : -1.0f);
+                    b.drive(id, any(rng) > 0 ? 1 : -1);
                     shoot(b, id, std::cos(angle), std::sin(angle));
                 }
                 b.update(kDt);

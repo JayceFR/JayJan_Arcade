@@ -11,7 +11,6 @@ namespace {
 
 constexpr float kReach = 1.6f;      // how far the treads can hold on across a gap
 constexpr float kMaxStep = 0.5f;    // move at most this far before checking the ground again
-constexpr float kStickDeadZone = 0.2f;
 
 struct Ground {
     float distance = 1000;    // from the tank's centre to the closest solid point
@@ -78,9 +77,7 @@ bool settle(Tank& tank, const Terrain& terrain) {
 // So holding one direction goes all the way round a shape, and letting go and
 // pressing again halfway never changes which way it goes.
 void choose_direction(Tank& tank) {
-    tank.direction = 0;
-    if (tank.stick_x > kStickDeadZone) tank.direction = 1;
-    if (tank.stick_x < -kStickDeadZone) tank.direction = -1;
+    tank.direction = tank.steer;
     if (tank.direction != 0) tank.facing = tank.direction;
 }
 
@@ -113,12 +110,12 @@ void update_tank(Tank& tank, const Terrain& terrain, float dt) {
 
     if (!tank.on_ground) {
         tank.vy = std::min(tank.vy + Tank::kGravity * dt, Tank::kMaxFall);
-        if (std::abs(tank.vx) < Tank::kMaxAirSpeed || tank.vx * tank.stick_x < 0) {
-            tank.vx += tank.stick_x * Tank::kAirSteer * dt;
+        const auto steer = static_cast<float>(tank.steer);
+        if (std::abs(tank.vx) < Tank::kMaxAirSpeed || tank.vx * steer < 0) {
+            tank.vx += steer * Tank::kAirSteer * dt;
         }
     }
-    const float push = std::min(1.0f, std::hypot(tank.stick_x, tank.stick_y));
-    const float speed = tank.on_ground ? Tank::kDriveSpeed * push : std::hypot(tank.vx, tank.vy);
+    const float speed = tank.on_ground ? Tank::kDriveSpeed : std::hypot(tank.vx, tank.vy);
 
     // Many small steps instead of one big one, so nothing is ever skipped over.
     const int steps = std::max(1, static_cast<int>(std::ceil(speed * dt / kMaxStep)));

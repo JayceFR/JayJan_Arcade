@@ -1,20 +1,19 @@
 // Crater: tanks on destructible ground made of giant ASCII symbols.
 //
-// Last tank standing wins. Left stick drives: hold right (or left) to keep going
-// round. Right stick aims: pull it ALL the way and let go to fire. Shoot at the
-// ground to jump, and fire in the air to fly.
+// Last tank standing wins. Two buttons drive: hold right (or left) to keep going
+// round. The stick aims: let go to fire. Shoot at the ground to jump, and fire in the
+// air to fly.
 //
-// Keyboard test player: A/D drive. Hold the left mouse button to aim, with the mouse
-// far away for a full pull, and let go to fire.
+// Keyboard test player: A/D drive. Hold the left mouse button to aim, let go to fire.
 //
 // This file is the glue: phones -> Battle -> View, and Battle -> phones.
 
 #include "crater.hpp"
 
-#include <algorithm>
-#include <cmath>
+#include <map>
 #include <string>
 #include <variant>
+#include <vector>
 
 #include <raylib.h>
 
@@ -40,8 +39,11 @@ public:
     void handle(const net::Event& event) override {
         std::visit(Overloaded{
             [&](const net::StickInput& e) {
-                if (e.control == "move") battle_.drive(e.id, e.x);
                 if (e.control == "aim") battle_.aim(e.id, e.x, e.y);
+            },
+            [&](const net::ButtonInput& e) {
+                if (e.control == "left") press(e.id, -1, e.down);
+                if (e.control == "right") press(e.id, 1, e.down);
             },
             [&](const net::PlayerLeft& e) { battle_.remove_player(e.id); },
             [](const auto&) {},  // nothing else matters here
@@ -61,9 +63,18 @@ public:
     std::optional<net::PlayerId> winner() const override { return battle_.winner(); }
 
 private:
+    // While both buttons are down (a thumb rolling from one to the other), the newest one
+    // counts. Letting go of it goes back to the other.
+    void press(net::PlayerId id, int way, bool down) {
+        std::vector<int>& held = held_[id];
+        std::erase(held, way);
+        if (down) held.push_back(way);
+        battle_.drive(id, held.empty() ? 0 : held.back());
+    }
+
     void read_keyboard() {
         if (!battle_.players().contains(kKeyboard)) return;
-        battle_.drive(kKeyboard, static_cast<float>(IsKeyDown(KEY_D)) - static_cast<float>(IsKeyDown(KEY_A)));
+        battle_.drive(kKeyboard, IsKeyDown(KEY_D) - IsKeyDown(KEY_A));
         if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
             battle_.aim(kKeyboard, 0, 0);
             return;
@@ -71,8 +82,7 @@ private:
         const Tank& tank = battle_.players().at(kKeyboard).tank;
         const Vector2 mouse = view_.mouse_in_cells();
         const float dx = mouse.x - tank.x, dy = mouse.y - tank.y;
-        const float length = std::max(25.0f, std::hypot(dx, dy));  // 25 cells away = full pull
-        battle_.aim(kKeyboard, dx / length, dy / length);
+        battle_.aim(kKeyboard, dx, dy);  // only the direction matters
     }
 
     void phase_changed(Phase phase) {
@@ -81,13 +91,14 @@ private:
                 case Phase::Countdown:
                     server_.set_layout(id, net::Layout{}
                                                .set_title("CRATER")
-                                               .joystick("move", "DRIVE")
+                                               .button("left", "<", net::ButtonStyle::Hold)
+                                               .button("right", ">", net::ButtonStyle::Hold)
                                                .joystick("aim", "FIRE"));
-                    server_.send_status(id, "Pull FIRE to the edge, then let go!");
+                    server_.send_status(id, "Drag FIRE to aim, let go to shoot!");
                     break;
                 case Phase::Playing:
-                    // Keeps the sticks from the countdown. Sending them again would let go
-                    // for anyone already holding one.
+                    // Keeps the controls from the countdown. Sending them again would let
+                    // go for anyone already holding one.
                     server_.send_status(id, hearts_text(player));
                     break;
                 case Phase::Winner:
@@ -103,7 +114,6 @@ private:
     void tell_phones(const Happening& happening) {
         std::visit(Overloaded{
             [&](const PhaseChanged& e) { phase_changed(e.phase); },
-            [&](const Armed& e) { server_.vibrate(e.id, 15); },
             [&](const HeartLost& e) {
                 server_.vibrate(e.id, 250);
                 const auto it = battle_.players().find(e.id);
@@ -122,6 +132,7 @@ private:
     net::Server& server_;
     Battle battle_;
     View view_;
+    std::map<net::PlayerId, std::vector<int>> held_;  // drive buttons that are down, newest last
 };
 
 }  // namespace
@@ -130,7 +141,7 @@ const GameInfo& info() {
     static const GameInfo info = {
         "CRATER",
         "Last tank standing wins. 3 hits and you're out.",
-        "Pull FIRE all the way and let go. Fire in the air to fly!",
+        "Drag FIRE to aim, let go to shoot. Fire in the air to fly!",
         3,
         {
             R"(     . - =>         *    #    %   *         <= - .     )",

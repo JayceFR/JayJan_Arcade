@@ -104,12 +104,12 @@ void View::draw_player(const Player& player) {
 
     // Cannon: where the player aims, or forwards
     const float pull = std::hypot(tank.aim_x, tank.aim_y);
-    const bool aiming = pull > 0.1f;
+    const bool aiming = pull > 0;
     const float forwards = static_cast<float>(tank.facing);
     const float dx = aiming ? tank.aim_x / pull : -tank.up_y * forwards;
     const float dy = aiming ? tank.aim_y / pull : tank.up_x * forwards;
     screen_.turned("=", cx + dx * (radius + 13), cy + dy * (radius + 13), std::atan2(dy, dx) * RAD2DEG, 17,
-                player.shots == 0 ? Fade(color, 0.3f) : mix(color, WHITE, tank.armed ? 0.7f : 0.0f));
+                player.shots == 0 ? Fade(color, 0.3f) : mix(color, WHITE, aiming ? 0.7f : 0.0f));
     if (aiming) draw_aim(tank, color);
 
     // Name, hearts and shots, on the side away from the ground
@@ -127,21 +127,18 @@ void View::draw_player(const Player& player) {
     }
 }
 
-// Dots along the path the rocket will really take. Short and dim while aiming, long
-// and bright once the stick is all the way out.
+// Dots along the path the rocket will really take.
 void View::draw_aim(const Tank& tank, Color color) {
     const float pull = std::hypot(tank.aim_x, tank.aim_y);
     const Rocket start = Battle::launch(tank, tank.aim_x / pull, tank.aim_y / pull);
-    const bool ready = tank.armed;
-    const int dots = ready ? 14 : 2 + static_cast<int>(pull * 6);
+    constexpr int dots = 14;
     for (int i = 0; i < dots; ++i) {
         const float t = 0.07f + 0.025f * static_cast<float>(i);
         const float x = start.x + start.vx * t;
         const float y = start.y + start.vy * t + Rocket::kGravity * t * t / 2;
         const float fade = 1 - static_cast<float>(i) / static_cast<float>(dots + 3);
         const bool last = i == dots - 1;
-        screen_.turned(last ? (ready ? "X" : "x") : ready ? "*" : "·", x * kCell, y * kCell, 0, last ? 18 : 15,
-                    ready ? Fade(mix(color, WHITE, 0.6f), fade) : Fade(color, 0.6f * fade));
+        screen_.turned(last ? "X" : "*", x * kCell, y * kCell, 0, last ? 18 : 15, Fade(mix(color, WHITE, 0.6f), fade));
     }
 }
 
