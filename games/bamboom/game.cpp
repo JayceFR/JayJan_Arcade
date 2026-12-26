@@ -167,7 +167,7 @@ void Game::move(net::PlayerId id, Panda& panda, float dt) {
     // In small steps, so it can't jump over anything
     float left = rules::kSpeed * (holds_bomb(id) ? rules::kHolderSpeed : 1) * (panda.boost > 0 ? rules::kBoostSpeed : 1) * dt;
     while (left > 0 && panda.rolling) {
-        const float step = std::min(left, 0.2f);
+        const float step = std::min(left, kPathStep);
         panda.at = panda.at + panda.way * step;
         left -= step;
         hit_obstacles(panda);
@@ -197,22 +197,47 @@ void Game::grow_bamboo(float dt) {
     });
 }
 
-// Out of everything it touches. Straight into something stops it, a graze doesn't: it
-// rolls on along the wall.
+std::optional<Arena::Contact> Game::bounce(const Arena& arena, Vec& at, Vec& way) {
+    const auto contact = arena.touch(at, rules::kRadius);
+    if (!contact) return std::nullopt;
+    at = at + contact->normal * contact->depth;
+    const float into = -dot(way, contact->normal);
+    if (into > 0) way = normal(way + contact->normal * (2 * into));
+    return contact;
+}
+
 void Game::hit_obstacles(Panda& panda) {
-    for (int i = 0; i < 4; ++i) {
-        const auto contact = arena_.touch(panda.at, rules::kRadius);
+    for (int i = 0; i < 4; ++i) {  // in a corner it touches more than one thing
+        const Vec before = panda.way;
+        const auto contact = bounce(arena_, panda.at, panda.way);
         if (!contact) return;
-        panda.at = panda.at + contact->normal * contact->depth;
-        const float into = -dot(panda.way, contact->normal);
-        if (!panda.rolling || into <= 0) continue;
-        if (into > rules::kHeadOn) {
-            panda.rolling = false;
-            happenings_.push_back(HitWall{panda.at - contact->normal * rules::kRadius});
+        if (!panda.rolling || dot(before, contact->normal) >= 0) continue;
+        const Vec edge = panda.at - contact->normal * rules::kRadius;
+        if (arena_.at(contact->x, contact->y) == Tile::Mushroom) {
+            panda.boost = std::max(panda.boost, rules::kMushroomSeconds);
+            happenings_.push_back(Boinged{edge, {static_cast<float>(contact->x) + 0.5f, static_cast<float>(contact->y) + 0.5f}});
         } else {
-            panda.way = normal(panda.way + contact->normal * into);
+            happenings_.push_back(Bounced{edge});
         }
     }
+}
+
+std::vector<Vec> Game::path(net::PlayerId id) const {
+    const auto it = pandas_.find(id);
+    if (it == pandas_.end() || !it->second.alive || length(it->second.aim) <= 0.1f) return {};
+    std::vector<Vec> points;
+    Vec at = it->second.at, way = normal(it->second.aim);
+    int left = 90;
+    for (bool bounced = false; left > 0; --left) {
+        at = at + way * kPathStep;
+        if (bounce(arena_, at, way)) {
+            if (bounced) break;
+            bounced = true;
+            left = std::min(left, 35);
+        }
+        points.push_back(at);
+    }
+    return points;
 }
 
 void Game::bump_pandas() {
@@ -255,7 +280,8 @@ void Game::move_ghost(Panda& ghost, float dt) {
     const Vec next = ghost.at + ghost.way * (rules::kSpeed * rules::kGhostSpeed * dt);
     constexpr float edge = 1 + rules::kRadius;
     ghost.at = {std::clamp(next.x, edge, Arena::kWidth - edge), std::clamp(next.y, edge, Arena::kHeight - edge)};
-    if (ghost.at.x != next.x || ghost.at.y != next.y) ghost.rolling = false;
+    if (ghost.at.x != next.x) ghost.way.x *= -1;  // bounces too
+    if (ghost.at.y != next.y) ghost.way.y *= -1;
 }
 
 void Game::nudge_pandas(float dt) {

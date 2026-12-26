@@ -205,6 +205,10 @@ void Synth::play(Sound sound) {
             add({Triangle, 420, 200, 0.12f, 0.3f, 0, 0.1f});
             break;
         case Sound::Thud: add({Triangle, 140, 60, 0.09f, 0.3f, 0, 0}); break;
+        case Sound::Boing:  // a spring: up, then wobbling
+            add({Triangle, 150, 620, 0.12f, 0.4f, 0.8f, 0});
+            add({Triangle, 620, 480, 0.3f, 0.3f, 0, 0.12f, 0, 0.09f});
+            break;
         case Sound::Crunch:
             for (int i = 0; i < 3; ++i) add({Noise, 9000, 1500, 0.05f, 0.2f, 0, 0.035f * static_cast<float>(i)});
             break;

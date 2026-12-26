@@ -17,23 +17,11 @@ namespace {
 
 int random(std::mt19937& rng, int low, int high) { return std::uniform_int_distribution<int>(low, high)(rng); }
 
-struct Cell {
-    int x, y;
-};
-const std::vector<std::vector<Cell>> kRocks = {
-    {{0, 0}, {1, 0}, {0, 1}},          // corner
-    {{0, 0}, {1, 0}, {2, 0}},          // bar
-    {{0, 0}, {0, 1}, {0, 2}},          // post
-    {{0, 0}, {1, 0}, {0, 1}, {1, 1}},  // block
-    {{0, 0}, {1, 0}, {1, 1}, {2, 1}},  // step
-    {{0, 0}},
-};
-
 }  // namespace
 
 Arena::Arena(std::mt19937& rng) : tiles_(static_cast<std::size_t>(kWidth * kHeight), Tile::Grass) {
-    for (int x = 0; x < kWidth; ++x) set_mirrored(x, 0, Tile::Rock);
-    for (int y = 0; y < kHeight; ++y) set_mirrored(0, y, Tile::Rock);
+    for (int x = 0; x < kWidth; ++x) set_mirrored(x, 0, Tile::Tree);
+    for (int y = 0; y < kHeight; ++y) set_mirrored(0, y, Tile::Tree);
 
     // Is everything within `gap` tiles free, and no spawn close by?
     auto free = [&](int x, int y, int gap) {
@@ -48,19 +36,15 @@ Arena::Arena(std::mt19937& rng) : tiles_(static_cast<std::size_t>(kWidth * kHeig
         return true;
     };
 
-    // Only the top left quarter is chosen, the rest mirrors it. Between two rocks there are
-    // always at least two free tiles, so a panda fits everywhere and can't be locked in.
+    // Only the top left quarter is chosen, the rest mirrors it. Between two mushrooms there
+    // are always at least two free tiles, so a panda fits everywhere.
     constexpr int w = kWidth / 2, h = kHeight / 2;
-    int rocks = 0;
-    for (int attempt = 0; attempt < 200 && rocks < 4; ++attempt) {
-        const auto& shape = kRocks[static_cast<std::size_t>(random(rng, 0, static_cast<int>(kRocks.size()) - 1))];
-        const int left = random(rng, 3, w - 2), top = random(rng, 3, h - 2);
-        const bool fits = std::all_of(shape.begin(), shape.end(), [&](Cell c) {
-            return left + c.x < w - 1 && top + c.y < h - 1 && free(left + c.x, top + c.y, 2);
-        });
-        if (!fits) continue;
-        for (const Cell c : shape) set_mirrored(left + c.x, top + c.y, Tile::Rock);
-        ++rocks;
+    int mushrooms = 0;
+    for (int attempt = 0; attempt < 200 && mushrooms < 4; ++attempt) {
+        const int x = random(rng, 3, w - 2), y = random(rng, 3, h - 2);
+        if (!free(x, y, 2)) continue;
+        set_mirrored(x, y, Tile::Mushroom);
+        ++mushrooms;
     }
 
     // Bamboo grows in clumps, anywhere
@@ -80,7 +64,7 @@ void Arena::set_mirrored(int x, int y, Tile tile) {
 }
 
 Tile Arena::at(int x, int y) const {
-    if (x < 0 || y < 0 || x >= kWidth || y >= kHeight) return Tile::Rock;
+    if (x < 0 || y < 0 || x >= kWidth || y >= kHeight) return Tile::Tree;
     return tiles_[static_cast<std::size_t>(y * kWidth + x)];
 }
 
@@ -103,18 +87,22 @@ std::vector<Vec> Arena::bamboo_in(Vec centre, float radius) const {
 
 std::optional<Arena::Contact> Arena::touch(Vec centre, float radius) const {
     std::optional<Contact> deepest;
-    for (int y = static_cast<int>(std::floor(centre.y - radius)); y <= static_cast<int>(std::floor(centre.y + radius)); ++y) {
-        for (int x = static_cast<int>(std::floor(centre.x - radius)); x <= static_cast<int>(std::floor(centre.x + radius)); ++x) {
-            if (at(x, y) != Tile::Rock) continue;
+    const float reach = radius + kMushroom - 0.5f;  // mushrooms stick out of their tile a little
+    for (int y = static_cast<int>(std::floor(centre.y - reach)); y <= static_cast<int>(std::floor(centre.y + reach)); ++y) {
+        for (int x = static_cast<int>(std::floor(centre.x - reach)); x <= static_cast<int>(std::floor(centre.x + reach)); ++x) {
+            const Tile tile = at(x, y);
+            if (tile != Tile::Tree && tile != Tile::Mushroom) continue;
             const float fx = static_cast<float>(x), fy = static_cast<float>(y);
-            // The point of the tile that's closest to the centre
-            const Vec closest{std::clamp(centre.x, fx, fx + 1), std::clamp(centre.y, fy, fy + 1)};
+            const Vec middle{fx + 0.5f, fy + 0.5f};
+            // The closest point: of the tile for a tree, simply the middle for a mushroom
+            const bool round = tile == Tile::Mushroom;
+            const Vec closest = round ? middle : Vec{std::clamp(centre.x, fx, fx + 1), std::clamp(centre.y, fy, fy + 1)};
             const float distance = length(centre - closest);
-            const float depth = radius - distance;
+            const float depth = radius + (round ? kMushroom : 0) - distance;
             if (depth <= 0 || (deepest && deepest->depth >= depth)) continue;
-            // Right inside a tile (which shouldn't happen): out through the middle
-            const Vec away = distance > 0 ? centre - closest : centre - Vec{fx + 0.5f, fy + 0.49f};
-            deepest = Contact{normal(away), depth};
+            // Right inside a tile (which shouldn't happen): out through the top
+            const Vec away = distance > 0 ? centre - closest : Vec{0, -1};
+            deepest = Contact{normal(away), depth, x, y};
         }
     }
     return deepest;

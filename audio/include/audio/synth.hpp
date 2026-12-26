@@ -17,7 +17,7 @@ enum class Sound {
     Join, Vote, Tick, Go, Slam,                 // arcade
     GreenLight, Warning, RedLight, Caught,      // Red Light
     Fire, Explosion, Hurt, Died, LavaAlarm,     // Crater
-    BombGiven, BombPassed, Bump, Thud, Crunch, Boo,  // Bamboom
+    BombGiven, BombPassed, Bump, Thud, Boing, Crunch, Boo,  // Bamboom
     Count
 };
 

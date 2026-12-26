@@ -56,10 +56,14 @@ void maps() {
         std::mt19937 rng(seed);
         const Arena arena(rng);
         for (int i = 0; i < 8; ++i) spawns_free = spawns_free && !arena.touch(Arena::spawn(i), rules::kRadius);
-        // Spread out from one tile. Bamboo counts as free, because it breaks.
+        // Spread out from one tile. Bamboo counts as free.
         std::vector<int> todo = {8 * Arena::kWidth + 4};
         std::vector<bool> seen(static_cast<std::size_t>(Arena::kWidth * Arena::kHeight));
-        while (arena.at(todo[0] % Arena::kWidth, todo[0] / Arena::kWidth) == Tile::Rock) ++todo[0];
+        auto blocked = [&](int tile) {
+            const Tile kind = arena.at(tile % Arena::kWidth, tile / Arena::kWidth);
+            return kind == Tile::Tree || kind == Tile::Mushroom;
+        };
+        while (blocked(todo[0])) ++todo[0];
         seen[static_cast<std::size_t>(todo[0])] = true;
         int reached = 0, wanted = 0;
         while (!todo.empty()) {
@@ -67,13 +71,13 @@ void maps() {
             todo.pop_back();
             ++reached;
             for (const int next : {tile - 1, tile + 1, tile - Arena::kWidth, tile + Arena::kWidth}) {
-                if (arena.at(next % Arena::kWidth, next / Arena::kWidth) == Tile::Rock || seen[static_cast<std::size_t>(next)]) continue;
+                if (blocked(next) || seen[static_cast<std::size_t>(next)]) continue;
                 seen[static_cast<std::size_t>(next)] = true;
                 todo.push_back(next);
             }
         }
         for (int y = 0; y < Arena::kHeight; ++y) {
-            for (int x = 0; x < Arena::kWidth; ++x) wanted += arena.at(x, y) != Tile::Rock;
+            for (int x = 0; x < Arena::kWidth; ++x) wanted += !blocked(y * Arena::kWidth + x);
         }
         connected = connected && reached == wanted;
     }
@@ -88,44 +92,73 @@ void rolling() {
     flick(game, 1, {0, -1});
     run(game, rules::kCountdownSeconds - 0.1f, [] { return false; });
     check(length(game.pandas().at(1).at - start) == 0, "nobody moves during the countdown");
-    auto all = run(game, 0.2f, [] { return false; });
+    run(game, 0.2f, [] { return false; });
     check(length(game.pandas().at(1).at - start) > 0, "a flick during the countdown starts on GO");
-    for (const Happening& happening : run(game, 5, [&] { return !game.pandas().at(1).rolling; })) all.push_back(happening);
-    check(!game.pandas().at(1).rolling && count<HitWall>(all) > 0, "it rolls until it hits something");
-
+    const Vec way = game.pandas().at(1).way;
     game.stick(1, 0.02f, 0);
     game.stick(1, 0, 0);
-    check(!game.pandas().at(1).rolling, "a tap in the middle of the stick does nothing");
+    check(game.pandas().at(1).way.x == way.x && game.pandas().at(1).way.y == way.y, "a tap in the middle of the stick does nothing");
     flick(game, 1, {0, 1});
     game.update(kDt);
     flick(game, 1, {1, 0});
     check(game.pandas().at(1).way.x == 1, "a flick while rolling turns at once");
 }
 
-void bamboo() {
-    int eaten = 0, grown = 0;
-    bool faster = true, only_rocks_stop = true;
-    for (unsigned seed = 0; seed < 40; ++seed) {
+// One panda alone rolls around until the bomb gets it.
+void bouncing() {
+    int bounces = 0, boings = 0, eaten = 0, grown = 0, compared = 0;
+    bool never_stops = true, right_speed = true, path_is_right = true;
+    float worst = 0;
+    for (unsigned seed = 0; seed < 60; ++seed) {
         Game game(seats(1), seed);
-        run(game, rules::kCountdownSeconds + 0.1f, [] { return false; });
-        for (const Vec way : {Vec{0, 1}, Vec{1, 0}, Vec{0, -1}, Vec{-1, 0}}) {
-            flick(game, 1, way);
-            while (game.pandas().at(1).rolling) {
-                const Vec before = game.pandas().at(1).at;
-                const bool boosted = game.pandas().at(1).boost > 2 * kDt;
-                game.update(kDt);
-                const auto all = game.take_happenings();
-                const Panda& panda = game.pandas().at(1);
-                eaten += count<BambooEaten>(all);
-                if (!panda.rolling) only_rocks_stop = only_rocks_stop && count<HitWall>(all) + count<Blasted>(all) > 0;
-                else if (boosted && !game.holds_bomb(1)) faster = faster && length(panda.at - before) > rules::kSpeed * kDt * 1.3f;
+        const float angle = 0.1f + static_cast<float>(seed);
+        const Vec aim{std::cos(angle), std::sin(angle)};
+        game.stick(1, aim.x, aim.y);
+        run(game, rules::kCountdownSeconds - 0.05f, [] { return false; });
+        const std::vector<Vec> path = game.path(1);
+        game.stick(1, 0, 0);
+        run(game, 1, [&] { return game.phase() == Phase::Playing; });
+
+        std::size_t along = 0;  // how far on the path it should be
+        float rolled = 0;
+        while (game.phase() == Phase::Playing && game.pandas().at(1).alive) {
+            const Vec before = game.pandas().at(1).at;
+            const bool boosted = game.pandas().at(1).boost > 2 * kDt;
+            const bool bomb = game.holds_bomb(1);
+            game.update(kDt);
+            const auto all = game.take_happenings();
+            const Panda& panda = game.pandas().at(1);
+            if (!panda.alive) break;
+            const int hits = count<Bounced>(all) + count<Boinged>(all);
+            bounces += count<Bounced>(all);
+            boings += count<Boinged>(all);
+            eaten += count<BambooEaten>(all);
+            grown += count<BambooGrown>(all);
+            never_stops = never_stops && panda.rolling && std::abs(length(panda.way) - 1) < 0.001f;
+            const float moved = length(panda.at - before);
+            if (hits == 0 && !bomb && count<BombGiven>(all) == 0) {
+                const float speed = moved / kDt / rules::kSpeed;
+                if (boosted) right_speed = right_speed && std::abs(speed - rules::kBoostSpeed) < 0.02f;
+                else right_speed = right_speed && speed > 0.98f && speed < rules::kBoostSpeed + 0.02f;
+            }
+            // The path that was shown: is there a point of it right where the panda is?
+            rolled += moved;
+            along = static_cast<std::size_t>(rolled / Game::kPathStep);
+            if (along + 5 < path.size()) {
+                float closest = 100;
+                for (const Vec& point : path) closest = std::min(closest, length(point - panda.at));
+                worst = std::max(worst, closest);
+                ++compared;
             }
         }
-        grown += count<BambooGrown>(run(game, rules::kRegrow + 1, [] { return false; }));
     }
-    check(eaten > 50 && faster, "eating bamboo gives a boost");
-    check(only_rocks_stop, "and never stops anyone: only rocks do");
-    check(grown > 0, "it grows back");
+    path_is_right = compared > 500 && worst < 0.35f;
+    std::cout << "        " << bounces << " bounces off trees, " << boings << " off mushrooms, " << eaten << " bamboo eaten; aiming line off by "
+              << worst << " tiles at most\n";
+    check(bounces > 100 && boings > 30 && never_stops, "nothing ever stops a panda");
+    check(eaten > 50 && right_speed, "bamboo and mushrooms make it faster, a normal bounce keeps the speed");
+    check(path_is_right, "it rolls where the aiming line said, also after a bounce");
+    check(grown > 0, "bamboo grows back");
 }
 
 // Every bomb holder rolls at the nearest panda. `everybody` moves the others too.
@@ -227,7 +260,7 @@ void leaving() {
 int main() {
     maps();
     rolling();
-    bamboo();
+    bouncing();
     rounds();
     leaving();
     std::cout << (all_ok ? "\nAll good.\n" : "\nSomething is broken: see FAIL above.\n");

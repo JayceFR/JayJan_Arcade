@@ -17,7 +17,7 @@ constexpr float kBall = 27;           // a panda's radius in pixels
 // Every sprite stands on its tile, with room above it. The tile's middle is here:
 constexpr int kSpriteW = 64, kSpriteH = 96, kVariants = 6;
 constexpr float kFootX = 32, kFootY = 70;
-constexpr int kStones = 0, kTrees = kVariants, kLowTrees = 2 * kVariants, kBamboo = 3 * kVariants;
+constexpr int kMushrooms = 0, kTrees = kVariants, kLowTrees = 2 * kVariants, kBamboo = 3 * kVariants;
 constexpr int kSprites = 4 * kVariants;
 
 constexpr Color kFire = {255, 90, 50, 255};
@@ -120,7 +120,7 @@ void View::paint_sprites() {
     ClearBackground(BLANK);
     for (int i = 0; i < kVariants; ++i) {
         const auto left = [i](int kind) { return static_cast<float>((kind + i) * kSpriteW); };
-        paint_stone(left(kStones), i);
+        paint_mushroom(left(kMushrooms), i);
         paint_tree(left(kTrees), 15, i + 20);
         paint_tree(left(kLowTrees), 2, i + 40);
         paint_bamboo(left(kBamboo), i);
@@ -128,24 +128,29 @@ void View::paint_sprites() {
     EndTextureMode();
 }
 
-// A block of stone, seen a little from the front: a light top with moss, a darker front.
-void View::paint_stone(float left, int seed) {
-    constexpr float height = 17, half = kTile / 2;
-    const float x0 = left + kFootX - half, top = kFootY - half - height;
-    constexpr Color dark = {20, 16, 36, 255}, stone = {205, 195, 245, 255};
-    DrawRectangleRec({x0, top, kTile, kTile}, mix(dark, stone, 0.45f));
-    DrawRectangleRec({x0, top + kTile, kTile, height}, mix(dark, stone, 0.12f));
-    constexpr float w = 7.5f, h = 7.75f;
-    for (int row = 0; row < 8; ++row) {
-        for (int column = 0; column < 6; ++column) {
-            const float random = hash2(column + seed * 31, row + seed * 17);
-            const Vector2 at = {x0 + static_cast<float>(column) * w, top + static_cast<float>(row) * h - 1};
-            if (row < 6) {
-                const bool moss = hash2(column / 2 + seed * 13, row / 2 + seed) > 0.72f;
-                DrawTextCodepoint(screen_.font(), moss ? '"' : pick("@&%#", random), at, 12, moss ? Color{120, 225, 110, 255} : mix(stone, WHITE, 0.4f * random));
-            } else {
-                DrawTextCodepoint(screen_.font(), pick("#%=H", random), at, 12, mix(dark, stone, 0.35f + 0.2f * random));
+// A round red cap with white dots, on a short stem.
+void View::paint_mushroom(float left, int seed) {
+    const float cx = left + kFootX, cy = kFootY - 7;
+    constexpr float rx = 28, ry = 25;
+    DrawEllipse(static_cast<int>(cx) + 3, static_cast<int>(kFootY) + 13, 24, 11, Fade(BLACK, 0.45f));  // shadow
+    DrawRectangleRec({cx - 11, cy + 8, 22, 24}, {150, 130, 120, 255});
+    for (int i = 0; i < 3; ++i) screen_.turned("|||", cx, cy + 27 - 5 * static_cast<float>(i), 0, 14, {250, 235, 215, 255});
+    DrawEllipse(static_cast<int>(cx), static_cast<int>(cy), rx - 1, ry - 1, {120, 14, 34, 255});
+    // Where the dots are: x, y and size, all for a cap of size 1
+    const float turn = 6.28f * hash2(seed, 3);
+    constexpr float w = 5, h = 5.6f;
+    for (int row = -5; row <= 5; ++row) {
+        for (int column = -6; column <= 6; ++column) {
+            const float px = static_cast<float>(column) * w / rx, py = static_cast<float>(row) * h / ry;
+            if (px * px + py * py > 1) continue;
+            bool dot = std::hypot(px + 0.05f, py + 0.12f) < 0.24f;
+            for (int i = 0; i < 5; ++i) {
+                const float angle = turn + static_cast<float>(i) * 6.28f / 5;
+                dot = dot || std::hypot(px - 0.68f * std::cos(angle), py - 0.68f * std::sin(angle)) < 0.2f;
             }
+            const float light = std::clamp(0.55f - 0.3f * px - 0.5f * py, 0.0f, 1.0f);
+            const Color color = dot ? mix({200, 170, 180, 255}, WHITE, light) : mix({165, 20, 40, 255}, {255, 95, 70, 255}, light);
+            DrawTextCodepoint(screen_.font(), dot ? '@' : pick("%&8#", hash2(column + seed * 31, row)), {cx + px * rx - 3, cy + py * ry - 6}, 10.5f, color);
         }
     }
 }
@@ -197,7 +202,7 @@ void View::paint_bamboo(float left, int seed) {
 void View::draw_tile(const Game& game, int x, int y) {
     const Tile tile = game.arena().at(x, y);
     if (tile == Tile::Grass) return;
-    int kind = kStones;
+    int kind = kMushrooms;
     if (tile == Tile::Bamboo) kind = kBamboo;
     else if (y == Arena::kHeight - 1) kind = kLowTrees;  // or they'd hide pandas behind them
     else if (x == 0 || y == 0 || x == Arena::kWidth - 1) kind = kTrees;
@@ -207,18 +212,26 @@ void View::draw_tile(const Game& game, int x, int y) {
     // The wind: everything leans a little, the top the furthest. Drawn in slices.
     // Bamboo that has just come back shoots up out of the ground.
     float wind = 0, grown = 1;
-    if (kind != kStones) wind = std::sin(time_ * 1.6f + middle.x * 0.01f + middle.y * 0.013f) * (kind == kBamboo ? 4.0f : 2.0f);
+    if (kind != kMushrooms) wind = std::sin(time_ * 1.6f + middle.x * 0.01f + middle.y * 0.013f) * (kind == kBamboo ? 4.0f : 2.0f);
     if (const auto it = grown_.find(y * Arena::kWidth + x); kind == kBamboo && it != grown_.end()) {
         const float t = std::min(1.0f, (time_ - it->second) / 0.45f);
         grown = t * (1 + 0.6f * (1 - t));  // a little too high, then back
     }
-    const int slices = kind == kStones ? 1 : 6;
+    // A mushroom that was hit gets squashed and springs back
+    float wide = 1;
+    if (const auto it = boinged_.find(y * Arena::kWidth + x); kind == kMushrooms && it != boinged_.end()) {
+        const float t = time_ - it->second;
+        const float spring = 0.35f * std::exp(-7 * t) * std::cos(24 * t);
+        wide = 1 + spring;
+        grown = 1 - spring;
+    }
+    const int slices = kind == kMushrooms ? 1 : 6;
     const float slice = static_cast<float>(kSpriteH) / static_cast<float>(slices), bottom = middle.y + (kSpriteH - kFootY);
     for (int i = 0; i < slices; ++i) {
         const float from = static_cast<float>(i) * slice, up = 1 - static_cast<float>(i) / 6;
         // Pictures that were painted on are upside down, so read from the other end
         DrawTexturePro(sprites_.texture, {source, kSpriteH - from - slice, kSpriteW, -slice},
-                       {middle.x - kFootX + wind * up * up, bottom - (kSpriteH - from) * grown, kSpriteW, slice * grown}, {0, 0}, 0, WHITE);
+                       {middle.x - kFootX * wide + wind * up * up, bottom - (kSpriteH - from) * grown, kSpriteW * wide, slice * grown}, {0, 0}, 0, WHITE);
     }
 }
 
@@ -312,14 +325,17 @@ void View::draw_ghost(const Panda& ghost) {
     screen_.turned(ghost.look.name, at.x, y + 28, 0, 12, color);
 }
 
-void View::draw_aim(const Panda& panda) {
-    const float pull = length(panda.aim);
-    if (pull <= 0.1f) return;
-    const Vec way = panda.aim * (1 / pull);
-    const Color color = mix(neon(panda.look.color), WHITE, 0.4f);
-    for (int i = 0; i < 4; ++i) {
-        const Vector2 at = to_pixels(panda.at + way * (0.95f + 0.35f * static_cast<float>(i)));
-        screen_.turned(">", at.x, at.y, std::atan2(way.y, way.x) * RAD2DEG, 22, Fade(color, 0.35f + 0.2f * static_cast<float>(i)));
+// The way it will really roll, with the first bounce.
+void View::draw_aim(const Panda& panda, const std::vector<Vec>& path) {
+    const Color color = mix(neon(panda.look.color), WHITE, 0.45f);
+    constexpr std::size_t gap = 5, start = 8;
+    for (std::size_t i = start; i + 1 < path.size(); i += gap) {
+        const Vector2 at = to_pixels(path[i]);
+        const Vec way = path[i + 1] - path[i];
+        const float fade = 1 - 0.75f * static_cast<float>(i) / static_cast<float>(path.size());
+        // The dots run along it
+        const bool bright = static_cast<int>(time_ * 14) % 4 == static_cast<int>(i / gap) % 4;
+        screen_.turned(">", at.x, at.y - 3, std::atan2(way.y, way.x) * RAD2DEG, bright ? 28.0f : 21.0f, Fade(color, fade));
     }
 }
 
@@ -350,7 +366,13 @@ void View::update(const Game& game, const std::vector<Happening>& happenings, fl
             burst(game.pandas().at(e->id).at, 30, 220, "*!@", kGold, kFire);
         }
         if (const auto* e = std::get_if<Bumped>(&happening)) burst(e->at, 10, 170, "+x*", WHITE, kGold);
-        if (const auto* e = std::get_if<HitWall>(&happening)) burst(e->at, 7, 120, ".:'", WHITE, {165, 160, 225, 255});
+        if (const auto* e = std::get_if<Bounced>(&happening)) burst(e->at, 12, 150, "',*", WHITE, {255, 150, 205, 255});
+        if (const auto* e = std::get_if<Boinged>(&happening)) {
+            burst(e->at, 16, 260, "o*+", WHITE, {255, 95, 70, 255});
+            boinged_[static_cast<int>(e->mushroom.y) * Arena::kWidth + static_cast<int>(e->mushroom.x)] = time_;
+            const Vector2 at = to_pixels(e->mushroom);
+            if (pops_.size() < 6) pops_.push_back({"BOING!", at.x, at.y - 30, 0, {255, 170, 150, 255}});
+        }
         if (const auto* e = std::get_if<BambooEaten>(&happening)) {
             burst(e->at, 22, 230, "/\\|~=", kLeaf, {190, 255, 110, 255});
             stumps_.push_back(e->at);
@@ -497,7 +519,7 @@ void View::draw(const Game& game) {
     for (const auto& [id, panda] : game.pandas()) {
         if (panda.alive) draw_labels(panda, game.holds_bomb(id), game.fuse());
         else draw_ghost(panda);
-        draw_aim(panda);
+        draw_aim(panda, game.path(id));
     }
     for (const Particle& p : particles_) {
         const char text[2] = {p.symbol, 0};

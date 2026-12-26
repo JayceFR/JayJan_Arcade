@@ -2,7 +2,7 @@
 // The rules of BAMBOOM: rolling pandas and a ticking bomb. No drawing and no networking,
 // so it can be tested without a window (bamboom_tests).
 //
-// A flick makes a panda roll until it hits something. Touching passes the bomb on. When the
+// A flick makes a panda roll. It never stops: it bounces off everything. Touching passes the bomb on. When the
 // time is up, whoever has it is out and somebody else gets a new one. The last panda wins.
 
 #include <map>
@@ -20,7 +20,6 @@ namespace rules {
 inline constexpr float kRadius = 0.6f;       // of a panda, in tiles
 inline constexpr float kSpeed = 9;           // tiles per second
 inline constexpr float kHolderSpeed = 1.13f; // times faster, or running away is too easy
-inline constexpr float kHeadOn = 0.42f;      // 1 = straight into a wall. Less than this: rolls on along it
 
 inline constexpr float kFuseLong = 15, kFuseShort = 8;  // seconds: with 6 or more pandas, with 2
 inline constexpr int kTwoBombs = 6;          // from this many pandas on there are two bombs
@@ -32,6 +31,7 @@ inline constexpr float kBlast = 3;           // tiles: a blast clears the bamboo
 // Pandas eat bamboo while they roll over it. It never stops them, it makes them faster.
 inline constexpr float kBoostSpeed = 1.35f;  // times faster
 inline constexpr float kBoostSeconds = 1;
+inline constexpr float kMushroomSeconds = 0.6f;  // the same boost, from bouncing off a mushroom
 inline constexpr float kRegrow = 9;          // seconds until eaten bamboo is back
 
 // Ghosts are out for a reason: they can only turn a rolling panda a little, now and then.
@@ -66,12 +66,13 @@ struct BombGiven { net::PlayerId id; };                       // fell from the s
 struct BombPassed { net::PlayerId from, to; Vec at; };
 struct Blasted { net::PlayerId id; Vec at; };
 struct Bumped { Vec at; };                                    // two pandas
-struct HitWall { Vec at; };
+struct Bounced { Vec at; };                                   // off the trees
+struct Boinged { Vec at; Vec mushroom; };
 struct BambooEaten { net::PlayerId id; Vec at; };
 struct BambooBlasted { Vec at; };
 struct BambooGrown { Vec at; };
 struct Nudged { net::PlayerId ghost, panda; Vec at; };
-using Happening = std::variant<PhaseChanged, BombGiven, BombPassed, Blasted, Bumped, HitWall, BambooEaten,
+using Happening = std::variant<PhaseChanged, BombGiven, BombPassed, Blasted, Bumped, Bounced, Boinged, BambooEaten,
                                BambooBlasted, BambooGrown, Nudged>;
 
 class Game {
@@ -93,6 +94,10 @@ public:
     float fuse_length() const { return fuse_length_; }
     bool holds_bomb(net::PlayerId id) const;
     int alive_count() const;
+    // Where this panda would roll if the stick was let go now, a point every kPathStep tiles,
+    // up to a bit after the first bounce. Empty when nobody aims.
+    static constexpr float kPathStep = 0.1f;
+    std::vector<Vec> path(net::PlayerId id) const;
     std::optional<net::PlayerId> winner() const { return winner_; }
 
 private:
@@ -103,6 +108,8 @@ private:
     void blow_up();
     void move(net::PlayerId id, Panda& panda, float dt);
     void move_ghost(Panda& ghost, float dt);
+    // Out of a tree or mushroom, and if it was going in, mirrored like light.
+    static std::optional<Arena::Contact> bounce(const Arena& arena, Vec& at, Vec& way);
     void hit_obstacles(Panda& panda);
     void cut_bamboo(Vec at);  // it grows back later
     void grow_bamboo(float dt);

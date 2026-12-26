@@ -47,7 +47,7 @@ private:
     void burst(Vec at, int count, float speed, std::string_view symbols, Color inner, Color outer);
     void paint_ground();   // into ground_
     void paint_sprites();  // into sprites_
-    void paint_stone(float left, int seed);
+    void paint_mushroom(float left, int seed);
     void paint_tree(float left, float lift, int seed);
     void paint_bamboo(float left, int seed);
     void draw_tile(const Game& game, int x, int y);
@@ -55,7 +55,7 @@ private:
     void draw_ball(const Panda& panda, const Ball& ball, bool bomb);
     void draw_labels(const Panda& panda, bool bomb, float fuse);  // name and bomb, never hidden
     void draw_ghost(const Panda& ghost);
-    void draw_aim(const Panda& panda);
+    void draw_aim(const Panda& panda, const std::vector<Vec>& path);
     void draw_top(const Game& game);
     void draw_round_text(const Game& game);
 
@@ -70,6 +70,7 @@ private:
         Color color;
     };
     std::vector<Pop> pops_;
+    std::map<int, float> boinged_;  // when a mushroom was hit, by tile
     std::map<int, float> grown_;  // when bamboo came back, by tile
     std::vector<Vec> stumps_;     // where bamboo has ever been cut
     // Hundreds of characters each, so they're painted once at the start
