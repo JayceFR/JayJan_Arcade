@@ -1,7 +1,7 @@
 // Red Light / Green Light.
 //
 // Hold your phone's button to walk, let go to stop. Moving on red sends you back to
-// the start. Keyboard test player: hold SPACE.
+// the start. A warning comes before red, but some warnings are fake. Keyboard test player: hold SPACE.
 //
 // This file is the glue: phones -> Game -> View, and Game -> phones.
 
@@ -114,7 +114,7 @@ private:
             [&](const LightChanged& e) {  // the music stops dead on red
                 audio::pause_music(e.light == Light::Red);
                 if (e.light == Light::Green) audio::play(Sound::GreenLight);
-                if (e.light == Light::Warning) audio::play(Sound::Warning);
+                if (e.light == Light::Warning) next_beep_ = 0;
                 if (e.light == Light::Red) audio::play(Sound::RedLight);
             },
             [](const PlayerCaught&) { audio::play(Sound::Caught); },
@@ -122,9 +122,13 @@ private:
         }, happening);
     }
 
-    // Faster when somebody gets close to the finish
+    // Beeps during a warning, and gets faster when somebody gets close to the finish
     void update_music() {
         if (game_.phase() != Phase::Playing) return;
+        if (game_.light() == Light::Warning && game_.light_time() >= next_beep_) {  // beeps until it changes
+            audio::play(audio::Sound::Warning);
+            next_beep_ += 0.17f;
+        }
         float furthest = 0;
         for (const auto& [id, player] : game_.players()) furthest = std::max(furthest, player.distance);
         audio::set_speed(1 + 0.4f * furthest / rules::kTrackLength);
@@ -133,6 +137,7 @@ private:
     net::Server& server_;
     Game game_;
     View view_;
+    float next_beep_ = 0;  // when the next warning beep comes, in seconds after it began
 };
 
 }  // namespace
@@ -141,7 +146,7 @@ const GameInfo& info() {
     static const GameInfo info = {
         "RED LIGHT",
         "First one across the line wins. Don't move on red!",
-        "Hold the button to walk, let go to stop.",
+        "Hold to walk, let go to stop. Some warnings are fake...",
         0,
         {
             R"(    \   \ | /   /    )",

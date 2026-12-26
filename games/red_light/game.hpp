@@ -23,7 +23,10 @@ namespace rules {
 inline constexpr float kTrackLength = 115.0f;    // steps from start to finish
 inline constexpr float kWalkSpeed = 7.0f;        // steps per second
 inline constexpr float kGrace = 0.35f;           // seconds after red before moving counts
-inline constexpr float kWarningSeconds = 0.8f;   // "TURNING..." between green and red
+// A warning comes before every red, but some are fake and go back to green. Its length is
+// random, or players would learn to stop just before red.
+inline constexpr float kFakeChance = 0.35f;
+inline constexpr float kWarningMin = 0.5f, kWarningMax = 1.3f;  // seconds
 inline constexpr float kReturnSeconds = 0.9f;    // time to fly back to the start
 inline constexpr float kCountdownSeconds = 3.0f;
 inline constexpr float kWinnerSeconds = 6.0f;
@@ -79,6 +82,8 @@ public:
     Phase phase() const { return phase_; }
     float phase_time() const { return phase_t_; }  // seconds since the phase began
     Light light() const { return light_; }
+    float light_time() const { return light_t_; }  // seconds since the light changed
+    bool was_fake() const { return was_fake_; }    // this green came after a fake warning
     const std::map<net::PlayerId, Player>& players() const { return players_; }
     std::optional<net::PlayerId> winner() const { return winner_; }
 
@@ -98,6 +103,7 @@ private:
     Light light_ = Light::Green;
     float light_t_ = 0;       // seconds since the light changed
     float light_length_ = 0;  // seconds until it changes again
+    bool was_fake_ = false;
     std::optional<net::PlayerId> winner_;
 };
 

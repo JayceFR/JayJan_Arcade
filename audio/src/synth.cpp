@@ -163,7 +163,7 @@ void Synth::play(Sound sound) {
             add({Pulse, 784, 784, 0.18f, 0.22f, 0, 0.12f});
             break;
         case Sound::Warning:
-            for (int i = 0; i < 4; ++i) add({Square, 740, 740, 0.07f, 0.16f, 0, 0.19f * static_cast<float>(i)});
+            add({Square, 740, 740, 0.08f, 0.2f, 0, 0});
             break;
         case Sound::RedLight:  // two notes that clash
             add({Square, 156, 150, 0.6f, 0.28f, 0.2f, 0});

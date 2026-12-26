@@ -418,10 +418,11 @@ void View::draw_banner(const Game& game) {
             break;
         case Phase::Playing:
             if (game.light() == Light::Green) {
-                draw_centered("GREEN LIGHT", y, 40, light_tint(Light::Green));
+                const bool fooled = game.was_fake() && game.light_time() < 0.9f;
+                draw_centered(fooled ? "JUST KIDDING! GO!" : "GREEN LIGHT", y, 40, light_tint(Light::Green));
             } else if (game.light() == Light::Warning) {
                 const bool dim = std::sin(time_ * 30) > 0;
-                draw_centered("TURNING . . .", y, 40, Fade(light_tint(Light::Warning), dim ? 0.4f : 1));
+                draw_centered("! WARNING !", y, 40, Fade(light_tint(Light::Warning), dim ? 0.4f : 1));
             } else {
                 draw_centered("RED LIGHT", y, 40, light_tint(Light::Red), 2.5f);
             }

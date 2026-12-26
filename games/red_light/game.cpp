@@ -70,11 +70,12 @@ void Game::update(float dt) {
 // ---- the light ------------------------------------------------------------------
 
 void Game::set_light(Light light) {
+    was_fake_ = light == Light::Green && light_ == Light::Warning;
     light_ = light;
     light_t_ = 0;
     switch (light) {  // random lengths, so nobody can count it out
         case Light::Green: light_length_ = random(1.5f, 4.5f); break;
-        case Light::Warning: light_length_ = rules::kWarningSeconds; break;
+        case Light::Warning: light_length_ = random(rules::kWarningMin, rules::kWarningMax); break;
         case Light::Red: light_length_ = random(2.0f, 3.5f); break;
     }
     if (light == Light::Green) {
@@ -88,7 +89,10 @@ void Game::update_light(float dt) {
     if (light_t_ < light_length_) return;
     switch (light_) {
         case Light::Green: set_light(Light::Warning); break;
-        case Light::Warning: set_light(Light::Red); break;
+        case Light::Warning:
+            // Only decided now, so nothing on the screen can give it away early
+            set_light(random(0, 1) < rules::kFakeChance ? Light::Green : Light::Red);
+            break;
         case Light::Red: set_light(Light::Green); break;
     }
 }
