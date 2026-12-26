@@ -87,7 +87,7 @@ void View::draw_voting(const Party& party) {
     const float slot = std::min(620.0f, kWidth / static_cast<float>(count));
     for (int i = 0; i < count; ++i) {
         const float x = kWidth / 2 + (static_cast<float>(i) - static_cast<float>(count - 1) / 2) * slot;
-        draw_card(party, i, x, party.votes_for(i) == most);
+        draw_card(party, i, x, slot, party.votes_for(i) == most);
     }
 
     std::string thinking;
@@ -101,26 +101,28 @@ void View::draw_voting(const Party& party) {
     screen_.centered(std::string(bar, '='), 684, 20, hurry ? Color{255, 90, 70, 255} : kGold);
 }
 
-void View::draw_card(const Party& party, int game, float x, bool leading) {
+void View::draw_card(const Party& party, int game, float x, float slot, bool leading) {
     const GameInfo& info = *games_[static_cast<std::size_t>(game)];
     const Color color = neon(info.color);
 
     // A frame made of characters
-    constexpr int columns = 58, rows = 26;
+    const int columns = static_cast<int>((slot - 30) / MeasureTextEx(screen_.font(), "-", 16, 0).x) - 2;  // the more games, the narrower
+    constexpr int rows = 26;
     constexpr float top = 185;
-    const std::string edge = "+" + std::string(columns, '-') + "+";
-    const std::string side = "|" + std::string(columns, ' ') + "|";
+    const std::string edge = "+" + std::string(static_cast<std::size_t>(columns), '-') + "+";
+    const std::string side = "|" + std::string(static_cast<std::size_t>(columns), ' ') + "|";
     const Color frame = Fade(color, leading ? 0.7f + 0.3f * std::sin(time_ * 6) : 0.3f);
     for (int row = 0; row <= rows; ++row) {
         screen_.turned(row == 0 || row == rows ? edge : side, x, top + 17 * static_cast<float>(row), 0, 16, frame);
     }
 
-    draw_art(info, {x - 250, top + 14, 500, 185}, 1);
+    draw_art(info, {x - slot / 2 + 40, top + 14, slot - 80, 185}, 1);
     screen_.turned(std::string(info.name), x, 418, 0, 46, leading ? mix(color, WHITE, 0.4f) : color);
-    screen_.turned(std::string(info.goal), x, 460, 0, 17, Fade(WHITE, 0.75f));
+    const float goal_size = std::min(17.0f, (slot - 60) / MeasureTextEx(screen_.font(), std::string(info.goal).c_str(), 1, 0).x);
+    screen_.turned(std::string(info.goal), x, 460, 0, goal_size, Fade(WHITE, 0.75f));
 
     // Everyone who votes for it stands here
-    constexpr float step = 67;
+    const float step = std::min(67.0f, (slot - 40) / static_cast<float>(std::max(1, party.votes_for(game))));
     float px = x - step * static_cast<float>(party.votes_for(game) - 1) / 2;
     for (const auto& [id, member] : party.members()) {
         if (member.vote != game) continue;

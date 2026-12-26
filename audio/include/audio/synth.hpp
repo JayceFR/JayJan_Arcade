@@ -12,11 +12,12 @@ namespace audio {
 
 inline constexpr int kSampleRate = 44100;  // samples per second
 
-enum class Song { None, Lobby, Voting, RedLight, Crater, Winner, Count };
+enum class Song { None, Lobby, Voting, RedLight, Crater, Bamboom, Winner, Count };
 enum class Sound {
     Join, Vote, Tick, Go, Slam,                 // arcade
     GreenLight, Warning, RedLight, Caught,      // Red Light
     Fire, Explosion, Hurt, Died, LavaAlarm,     // Crater
+    BombGiven, BombPassed, Bump, Thud, Crunch, Boo,  // Bamboom
     Count
 };
 

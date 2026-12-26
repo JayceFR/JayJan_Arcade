@@ -191,6 +191,24 @@ void Synth::play(Sound sound) {
         case Sound::LavaAlarm:
             for (int i = 0; i < 3; ++i) add({Square, 392, 587, 0.45f, 0.14f, 0.6f, 0.55f * static_cast<float>(i)});
             break;
+
+        case Sound::BombGiven:  // whistles down, then lands
+            add({Pulse, 1500, 420, 0.35f, 0.18f, 0.8f, 0});
+            add({Triangle, 180, 60, 0.2f, 0.45f, 0, 0.35f});
+            break;
+        case Sound::BombPassed:
+            add({Square, 440, 1320, 0.1f, 0.2f, 0.6f, 0});
+            add({Pulse, 1320, 1760, 0.14f, 0.22f, 0, 0.09f});
+            break;
+        case Sound::Bump:  // boing
+            add({Triangle, 170, 420, 0.1f, 0.4f, 0.6f, 0});
+            add({Triangle, 420, 200, 0.12f, 0.3f, 0, 0.1f});
+            break;
+        case Sound::Thud: add({Triangle, 140, 60, 0.09f, 0.3f, 0, 0}); break;
+        case Sound::Crunch:
+            for (int i = 0; i < 3; ++i) add({Noise, 9000, 1500, 0.05f, 0.2f, 0, 0.035f * static_cast<float>(i)});
+            break;
+        case Sound::Boo: add({Triangle, 520, 330, 0.4f, 0.22f, 0.3f, 0, 0, 0.04f}); break;
         case Sound::Count: break;
     }
 }

@@ -57,6 +57,7 @@
      stick goes to the right edge, what comes before it stays left. */
   #controls.sticks { flex-flow: row wrap; justify-content: flex-start; align-content: center; }
   #controls.sticks .stick:last-child { margin-left: auto; }
+  #controls.sticks .stick:only-child { margin: auto; width: min(68vw, 68vh); height: min(68vw, 68vh); }
   #controls.sticks .btn {
     min-width: 0; padding: 0; width: min(21vw, 42vh); height: min(40vw, 60vh); font-size: min(9vw, 16vh);
   }
@@ -398,6 +399,8 @@ if (DEMO) {
       { kind: "button", id: "left", label: "<", style: "hold" },
       { kind: "button", id: "right", label: ">", style: "hold" },
       { kind: "joystick", id: "aim", label: "FIRE" } ] },
+    stick: { type: "layout", title: "ONE STICK", controls: [
+      { kind: "joystick", id: "roll", label: "ROLL" } ] },
     twin: { type: "layout", title: "TWO STICKS", controls: [
       { kind: "joystick", id: "move", label: "DRIVE" },
       { kind: "joystick", id: "aim", label: "AIM" } ] },

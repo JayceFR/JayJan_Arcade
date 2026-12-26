@@ -31,6 +31,7 @@ audio/                music and sound effects, made by code
 games/arcade/         the program: lobby, wins, voting, and starting the games
 games/red_light/      Red Light / Green Light
 games/crater/         Crater: last tank standing on destructible ASCII ground
+games/bamboom/        BAMBOOM: bomb tag with rolling pandas
 games/common/         characters, screen and lobby, shared by the games
 games/button_demo/    test game: one circle per player
 web/                  phone controller page (served to phones)

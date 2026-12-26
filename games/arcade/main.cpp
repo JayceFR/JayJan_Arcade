@@ -5,8 +5,8 @@
 // the lobby with one more win for somebody.
 //
 // Laptop keys: F11 fullscreen, M sound on/off, BACKSPACE stops the round, ESC quit.
-// Keyboard test player: K joins, ENTER starts when there are no phones, 1 and 2 vote.
-// (How to play each game with the keyboard: see red_light.cpp and crater.cpp.)
+// Keyboard test player: K joins, ENTER starts when there are no phones, 1 to 3 vote.
+// (How to play each game with the keyboard: see red_light.cpp, crater.cpp and bamboom.cpp.)
 //
 // This file is the glue: phones -> Party and the running game, Party -> phones.
 
@@ -23,6 +23,7 @@
 #include <raylib.h>
 
 #include "audio/audio.hpp"
+#include "bamboom/bamboom.hpp"
 #include "characters.hpp"
 #include "crater/crater.hpp"
 #include "lobby.hpp"
@@ -224,7 +225,7 @@ void run() {
     {  // everything that draws must be destroyed before CloseWindow()
         Screen screen;
         // To add a game to the arcade, add it here
-        Arcade arcade(server, screen, {&red_light::info(), &crater::info()});
+        Arcade arcade(server, screen, {&red_light::info(), &crater::info(), &bamboom::info()});
 
         while (!WindowShouldClose()) {
             if (IsKeyPressed(KEY_F11)) ToggleBorderlessWindowed();
