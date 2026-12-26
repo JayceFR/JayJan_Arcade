@@ -11,6 +11,27 @@ constexpr float kGlide = 1 / (kRate * 0.008f);  // volumes take 8 ms from 0 to 1
 
 int to_samples(float seconds) { return static_cast<int>(seconds * kRate); }
 
+// The edges of a digital square or saw wave make harsh extra tones. This rounds off the
+// two samples around an edge ("PolyBLEP"). phase: how far past the edge we are, 0 to 1.
+float round_edge(float phase, float step) {
+    if (phase < step) {
+        const float t = phase / step;
+        return t + t - t * t - 1;
+    }
+    if (phase > 1 - step) {
+        const float t = (phase - 1) / step;
+        return t * t + t + t + 1;
+    }
+    return 0;
+}
+
+float pulse(float phase, float step, float width) {
+    float falling = phase - width;
+    if (falling < 0) falling += 1;
+    // Centred around 0 whatever the width is
+    return (phase < width ? 1.0f : -1.0f) + round_edge(phase, step) - round_edge(falling, step) + 1 - 2 * width;
+}
+
 float glide(float value, float target) { return value < target ? std::min(value + kGlide, target) : std::max(value - kGlide, target); }
 
 }  // namespace
@@ -23,9 +44,25 @@ void Voice::start(const Note& note) {
     length_ = std::max(1, to_samples(note.seconds));
     left_ = length_;
     phase_ = 0;
+    phase2_ = 0.37f;  // somewhere else, or both waves start as one loud one
     step_ = note.hz / kRate;
     // Multiplying by this once per sample ends exactly at end_hz
     slide_ = std::pow(note.end_hz / note.hz, 1 / static_cast<float>(length_));
+}
+
+float Voice::wave(float phase, float step) const {
+    const float triangle = 4 * std::abs(phase - 0.5f) - 1;
+    switch (note_.wave) {
+        case Wave::Square: return pulse(phase, step, 0.5f);
+        case Wave::Pulse: return pulse(phase, step, 0.25f) * 0.8f;                 // brighter
+        case Wave::Thin: return pulse(phase, step, 0.125f) * 0.7f;                 // nasal
+        case Wave::Saw: return 2 * phase - 1 - round_edge(phase, step);            // full, for chords
+        case Wave::Bass: return std::clamp(triangle * 2.2f, -1.0f, 1.0f);          // heard on small speakers too
+        case Wave::Triangle: return triangle;                                      // soft
+        case Wave::Sine: return std::sin(phase * 6.2831853f);
+        case Wave::Noise: return noise_;                                           // a new random height per wave
+    }
+    return 0;
 }
 
 float Voice::next() {
@@ -34,8 +71,14 @@ float Voice::next() {
         --delay_;
         return 0;
     }
+    const auto played = static_cast<float>(length_ - left_);
 
-    phase_ += step_;
+    float step = step_;
+    if (note_.vibrato > 0) {  // starts after 0.15 s, like a singer
+        const float seconds = played / kRate;
+        step *= 1 + note_.vibrato * std::clamp((seconds - 0.15f) * 5, 0.0f, 1.0f) * std::sin(seconds * 36);
+    }
+    phase_ += step;
     step_ *= slide_;
     if (phase_ >= 1) {
         phase_ -= std::floor(phase_);
@@ -44,36 +87,33 @@ float Voice::next() {
         random_ ^= random_ << 5;
         noise_ = static_cast<float>(random_ >> 16) / 32768.0f - 1;
     }
-
-    const float triangle = 4 * std::abs(phase_ - 0.5f) - 1;
-    float wave = 0;
-    switch (note_.wave) {
-        case Wave::Square: wave = phase_ < 0.5f ? 1.0f : -1.0f; break;
-        case Wave::Pulse: wave = phase_ < 0.25f ? 1.0f : -0.33f; break;   // brighter
-        case Wave::Thin: wave = phase_ < 0.125f ? 1.0f : -0.14f; break;   // quiet and nasal
-        case Wave::Triangle: wave = triangle; break;                      // soft
-        case Wave::Bass: wave = std::clamp(triangle * 2.2f, -1.0f, 1.0f); break;  // heard on small speakers too
-        case Wave::Noise: wave = noise_; break;                           // a new random height per wave
+    float sample = wave(phase_, step);
+    if (note_.detune > 0) {
+        const float step2 = step * (1 + note_.detune);
+        phase2_ += step2;
+        phase2_ -= std::floor(phase2_);
+        sample = (sample + wave(phase2_, step2)) * 0.6f;
     }
 
-    const float done = 1 - static_cast<float>(left_) / static_cast<float>(length_);
-    const float fade = 1 + (note_.fade_to - 1) * done;
-    const float start = std::min(1.0f, static_cast<float>(length_ - left_) * kGlide * 3);
+    const float rest = static_cast<float>(left_) / static_cast<float>(length_);  // 1 -> 0
+    const float fade = note_.fade_to + (1 - note_.fade_to) * rest * rest;        // fast first, like a real string
+    const float start = std::min(1.0f, played * kGlide * 4);
     const float end = std::min(1.0f, static_cast<float>(left_) * kGlide);
     --left_;
-    return wave * note_.volume * fade * start * end;
+    return sample * note_.volume * fade * start * end;
 }
 
 // ---- commands ----------------------------------------------------------------------
 
-Synth::Synth() : songs_(load_songs()) {}
+Synth::Synth() : songs_(load_songs()), echo_(static_cast<std::size_t>(to_samples(1))) {}
 
 void Synth::handle(const Command& command) {
     switch (command.type) {
         case Command::Type::PlaySong: {
-            for (Voice& voice : tracks_) voice.stop();
+            for (Voice* voice : {&lead_, &harmony_, &bass_, &arp_[0], &arp_[1]}) voice->stop();
+            for (Voice& voice : chord_) voice.stop();
             const Pattern& song = songs_[static_cast<std::size_t>(command.which)];
-            song_ = song.tracks[0].empty() ? nullptr : &song;
+            song_ = song.steps.empty() ? nullptr : &song;
             step_ = 0;
             until_step_ = 0;
             speed_ = 1;
@@ -158,58 +198,110 @@ void Synth::play(Sound sound) {
 // ---- music --------------------------------------------------------------------------
 
 void Synth::next_step() {
-    const std::size_t length = song_->tracks[0].size();
-    if (step_ >= length) {
+    if (step_ >= song_->steps.size()) {
         if (!song_->loop) {
-            song_ = nullptr;
+            song_ = nullptr;  // what still sounds fades out by itself
             return;
         }
         step_ = 0;
     }
+    using enum Wave;
+    const Pattern::Step& step = song_->steps[step_];
     const float step_seconds = 60 / song_->bpm / 4 / speed_;
+    auto length = [&](const Pattern::Tone& tone) { return step_seconds * static_cast<float>(tone.steps); };
 
-    for (std::size_t i = 0; i < Pattern::kTracks; ++i) {
-        const Pattern::Step& step = song_->tracks[i][step_];
-        if (step.type == Pattern::Step::Type::Keep) continue;
-        tracks_[i].stop();
-        if (step.type == Pattern::Step::Type::Stop) continue;
-        const float seconds = step_seconds * static_cast<float>(step.steps);
-        using enum Wave;
-        if (i == 0) tracks_[i].start({Pulse, step.hz, step.hz, seconds, 0.17f, 0.35f, 0});
-        if (i == 1) tracks_[i].start({Thin, step.hz, step.hz, seconds, 0.13f, 0.2f, 0});
-        if (i == 2) tracks_[i].start({Bass, step.hz, step.hz, seconds, 0.17f, 0.5f, 0});
-        if (step.drum == 'K') tracks_[i].start({Triangle, 170, 42, 0.14f, 0.55f, 0, 0});
-        if (step.drum == 'S') tracks_[i].start({Noise, 9000, 5000, 0.12f, 0.2f, 0, 0});
-        if (step.drum == 'H') tracks_[i].start({Noise, 20000, 20000, 0.035f, 0.1f, 0, 0});
+    // {wave, from hz, to hz, seconds, volume, volume left at the end, delay, detune, vibrato}
+    if (const auto& t = step.lead; t.hz > 0) lead_.start({Pulse, t.hz, t.hz, length(t), 0.27f, 0.45f, 0, 0.006f, 0.008f});
+    if (const auto& t = step.harmony; t.hz > 0) harmony_.start({Pulse, t.hz, t.hz, length(t), 0.14f, 0.4f, 0, 0.004f, 0.006f});
+    if (const auto& t = step.bass; t.hz > 0) bass_.start({Bass, t.hz, t.hz, length(t), 0.15f, 0.45f, 0});
+    if (const auto& t = step.arp; t.hz > 0) arp_[step_ % 2].start({Thin, t.hz, t.hz, step_seconds * 2.5f, 0.2f, 0, 0});
+    for (std::size_t i = 0; i < step.chord.size(); ++i) {
+        const auto& t = step.chord[i];
+        if (t.hz <= 0) continue;
+        // Slightly different left and right: that is what makes it sound wide
+        chord_[i * 2].start({Saw, t.hz * 0.997f, t.hz * 0.997f, length(t), 0.1f, 0.35f, 0, 0.007f});
+        chord_[i * 2 + 1].start({Saw, t.hz * 1.003f, t.hz * 1.003f, length(t), 0.1f, 0.35f, 0, 0.009f});
     }
+    bright_ = step.bright;
+
+    if (step.kick != '.') {
+        kick_.start({Sine, 230, 48, 0.2f, 0.7f, 0, 0});
+        click_.start({Noise, 6000, 2000, 0.012f, 0.25f, 0, 0});
+        duck_ = 1;
+    }
+    if (step.snare != '.') {  // x = snare, o = soft
+        const float volume = step.snare == 'x' ? 1.0f : 0.45f;
+        snare_.start({Noise, 16000, 9000, 0.17f, 0.34f * volume, 0, 0});
+        snap_.start({Triangle, 330, 170, 0.09f, 0.35f * volume, 0, 0});
+    }
+    if (step.hat != '.') {  // x = closed, o = open: rings longer
+        const bool open = step.hat == 'o';
+        hat_.start({Noise, 40000, 40000, open ? 0.16f : 0.04f, open ? 0.2f : 0.16f, 0, 0});
+    }
+
+    // Swing: the first half of each pair gets longer, the second half shorter
+    const bool first_half = static_cast<int>(step_) / song_->swing_unit % 2 == 0;
+    until_step_ += step_seconds * kRate * (first_half ? 1 + song_->swing : 1 - song_->swing);
     ++step_;
-    until_step_ += step_seconds * kRate;
 }
 
-float Synth::music() {
+Synth::Stereo Synth::music() {
     music_gain_ = glide(music_gain_, paused_ ? 0.0f : 1.0f);
-    float dry = 0;
+    Stereo dry;
+    float sing = 0;  // the part that gets an echo
     if (!paused_ || music_gain_ > 0) {  // when it's paused, everything stays exactly where it is
         if (song_ && until_step_ <= 0) next_step();
         until_step_ -= 1;
-        for (Voice& voice : tracks_) dry += voice.next();
-    }
-    // Takes the sharpest edges off, and hides the small jump when one note cuts off another
-    smooth_ += (dry * music_gain_ - smooth_) * 0.55f;
 
-    float& old = echo_[echo_at_];  // what was played 0.27 s ago
-    const float out = smooth_ + old * 0.3f;
-    old = smooth_ + old * 0.35f;
+        // Everything ducks for the kick and comes back within 0.2 s: the "pumping" of dance music
+        duck_ = std::max(0.0f, duck_ - 1 / (kRate * 0.2f));
+        const float room = 1 - 0.65f * duck_ * duck_;
+
+        // Chords and arp go through a filter: when it closes they sound far away
+        Stereo wide;
+        for (std::size_t i = 0; i < chord_.size(); i += 2) {
+            wide.left += chord_[i].next();
+            wide.right += chord_[i + 1].next();
+        }
+        const float a = arp_[0].next(), b = arp_[1].next();
+        wide.left += a + b * 0.35f;
+        wide.right += b + a * 0.35f;
+        const float open = 0.05f + 0.75f * bright_ * bright_;
+        soft_.left += (wide.left - soft_.left) * open;
+        soft_.right += (wide.right - soft_.right) * open;
+        soft2_.left += (soft_.left - soft2_.left) * open;
+        soft2_.right += (soft_.right - soft2_.right) * open;
+
+        const float lead = lead_.next(), harmony = harmony_.next();
+        const float noise = hat_.next();
+        const float hat = noise - hat_before_ * 0.8f;  // keeps only the high, crisp part
+        hat_before_ = noise;
+        const float middle = lead * (0.8f + 0.2f * room) + bass_.next() * room + kick_.next() + click_.next() +
+                             snare_.next() + snap_.next();
+        dry.left = middle + soft2_.left * room + harmony * 0.9f + hat * 0.6f;
+        dry.right = middle + soft2_.right * room + harmony * 0.4f + hat;
+        sing = lead + harmony + (soft2_.left + soft2_.right) * 0.3f;
+    }
+    dry.left *= music_gain_;
+    dry.right *= music_gain_;
+
+    // Echo that jumps between left and right, three steps apart so it lands in the rhythm
+    const std::size_t distance = song_ ? static_cast<std::size_t>(kRate * std::min(0.9f, 60 / song_->bpm / 4 * 3)) : echo_.size() / 3;
+    const Stereo old = echo_[(echo_at_ + echo_.size() - distance) % echo_.size()];
+    echo_[echo_at_] = {sing * music_gain_ + old.right * 0.4f, old.left * 0.4f + sing * music_gain_ * 0.15f};
     echo_at_ = (echo_at_ + 1) % echo_.size();
-    return out;
+    return {dry.left + old.left * 0.32f, dry.right + old.right * 0.6f};
 }
 
-void Synth::render(float* samples, unsigned int count) {
-    for (unsigned int i = 0; i < count; ++i) {
-        float sum = music();
-        for (Voice& voice : effects_) sum += voice.next();
+void Synth::render(float* samples, unsigned int frames) {
+    for (unsigned int i = 0; i < frames; ++i) {
+        const Stereo band = music();
+        float effects = 0;
+        for (Voice& voice : effects_) effects += voice.next();
         master_gain_ = glide(master_gain_, muted_ ? 0.0f : 1.0f);
-        samples[i] = std::tanh(sum) * master_gain_;  // never above 1, however much happens at once
+        // tanh never goes above 1, however much happens at once
+        samples[i * 2] = std::tanh(band.left * 0.95f + effects) * master_gain_;
+        samples[i * 2 + 1] = std::tanh(band.right * 0.95f + effects) * master_gain_;
     }
 }
 

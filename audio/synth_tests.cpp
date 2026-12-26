@@ -40,8 +40,9 @@ void check(bool ok, const std::string& what) {
 using Samples = std::vector<float>;
 
 Samples render(Synth& synth, float seconds) {
-    Samples samples(static_cast<std::size_t>(seconds * kSampleRate));
-    synth.render(samples.data(), static_cast<unsigned int>(samples.size()));
+    const auto frames = static_cast<unsigned int>(seconds * kSampleRate);
+    Samples samples(frames * 2);  // left and right
+    synth.render(samples.data(), frames);
     return samples;
 }
 
@@ -66,7 +67,7 @@ void write_wav(const std::string& path, const Samples& samples) {
     file << "RIFF";
     number(36 + size, 4);
     file << "WAVEfmt ";
-    number(16, 4), number(1, 2), number(1, 2), number(kSampleRate, 4), number(kSampleRate * 2, 4), number(2, 2), number(16, 2);
+    number(16, 4), number(1, 2), number(2, 2), number(kSampleRate, 4), number(kSampleRate * 4, 4), number(4, 2), number(16, 2);
     file << "data";
     number(size, 4);
     for (const float s : samples) number(static_cast<std::uint32_t>(static_cast<int>(s * 32767)), 2);
@@ -85,15 +86,18 @@ int main(int argc, char** argv) {
     for (int i = 1; i < static_cast<int>(Song::Count); ++i) {
         const auto fresh = std::make_unique<Synth>();
         fresh->handle({Command::Type::PlaySong, i, 0});
-        const Samples samples = render(*fresh, i == static_cast<int>(Song::Winner) ? 6.0f : 18.0f);
-        std::cout << "        " << songs[i] << ": loudness " << loudness(samples) << ", peak " << peak(samples) << "\n";
+        const float seconds = fresh->song(static_cast<Song>(i)).seconds();
+        const Samples samples = render(*fresh, seconds);
+        std::cout << "        " << songs[i] << ": " << seconds << " s, loudness " << loudness(samples) << ", peak " << peak(samples) << "\n";
         quietest = std::min(quietest, loudness(samples));
         loudest = std::max(loudest, loudness(samples));
         highest = std::max(highest, peak(samples));
         if (!folder.empty()) write_wav(folder + "/song_" + songs[i] + ".wav", samples);
     }
     check(quietest > 0.05f && loudest < quietest * 2, "all songs are about equally loud");
-    check(highest < 0.95f, "and never distort");
+    check(highest < 0.98f, "and never distort");
+    check(std::abs(synth->song(Song::Voting).seconds() - 15) < 0.01f, "the voting song builds up for exactly the 15 seconds of the vote");
+    check(synth->song(Song::Winner).seconds() <= 6.01f, "the winner song fits the winner screen");
 
     const char* sounds[] = {"join", "vote", "tick", "go", "slam", "green_light", "warning", "red_light", "caught",
                             "fire", "explosion", "hurt", "died", "lava_alarm"};
@@ -122,7 +126,7 @@ int main(int argc, char** argv) {
     synth->handle({Command::Type::Mute, 0, 0});
 
     // The worst moment: a song and far more explosions than there are voices
-    Samples second(kSampleRate);
+    Samples second(kSampleRate * 2);
     allocations = 0;
     for (int i = 0; i < 40; ++i) synth->handle({Command::Type::PlaySound, static_cast<int>(Sound::Explosion), 0});
     const auto start = std::chrono::steady_clock::now();

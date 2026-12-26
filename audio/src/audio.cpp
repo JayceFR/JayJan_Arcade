@@ -34,7 +34,7 @@ Device::Device() {
     InitAudioDevice();
     if (!IsAudioDeviceReady()) return;
     SetAudioStreamBufferSizeDefault(512);  // about 12 ms: sounds come right away
-    stream = LoadAudioStream(kSampleRate, 32, 1);
+    stream = LoadAudioStream(kSampleRate, 32, 2);  // 32-bit floats, stereo
     SetAudioStreamCallback(stream, fill);
     PlayAudioStream(stream);
 }
