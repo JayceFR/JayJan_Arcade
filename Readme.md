@@ -27,6 +27,7 @@ Phones must be on the same Wi-Fi. If they can't connect, allow the port: `sudo u
 
 ```
 net/                  networking library (HTTP + WebSocket server, written by hand)
+audio/                music and sound effects, made by code
 games/arcade/         the program: lobby, wins, voting, and starting the games
 games/red_light/      Red Light / Green Light
 games/crater/         Crater: last tank standing on destructible ASCII ground

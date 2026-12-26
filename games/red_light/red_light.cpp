@@ -7,11 +7,14 @@
 
 #include "red_light.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <string>
 #include <variant>
 
 #include <raylib.h>
 
+#include "audio/audio.hpp"
 #include "characters.hpp"
 #include "game.hpp"
 #include "net/layout.hpp"
@@ -38,9 +41,18 @@ public:
 
     void update(float dt) override {
         game_.set_holding(kKeyboard, IsKeyDown(KEY_SPACE));  // ignored if nobody plays on it
+        const float before = game_.phase_time();
         game_.update(dt);
+        // 3, 2, 1: the 3 comes with the start of the countdown
+        if (game_.phase() == Phase::Countdown && std::floor(before) != std::floor(game_.phase_time())) {
+            audio::play(audio::Sound::Tick);
+        }
         const std::vector<Happening> happenings = game_.take_happenings();
-        for (const Happening& happening : happenings) tell_phones(happening);
+        for (const Happening& happening : happenings) {
+            tell_phones(happening);
+            make_sound(happening);
+        }
+        update_music();
         view_.update(game_, happenings, dt);
     }
 
@@ -88,6 +100,34 @@ private:
             },
             [&](const PlayerWon& e) { server_.vibrate(e.id, 800); },
         }, happening);
+    }
+
+    void make_sound(const Happening& happening) {
+        using audio::Song;
+        using audio::Sound;
+        std::visit(Overloaded{
+            [&](const PhaseChanged& e) {
+                if (e.phase == Phase::Countdown) audio::play(Sound::Tick);
+                if (e.phase == Phase::Playing) audio::play(Song::RedLight);
+                if (e.phase == Phase::Winner) audio::play(Song::Winner);
+            },
+            [&](const LightChanged& e) {  // the music stops dead on red
+                audio::pause_music(e.light == Light::Red);
+                if (e.light == Light::Green) audio::play(Sound::GreenLight);
+                if (e.light == Light::Warning) audio::play(Sound::Warning);
+                if (e.light == Light::Red) audio::play(Sound::RedLight);
+            },
+            [](const PlayerCaught&) { audio::play(Sound::Caught); },
+            [](const PlayerWon&) {},
+        }, happening);
+    }
+
+    // Faster when somebody gets close to the finish
+    void update_music() {
+        if (game_.phase() != Phase::Playing) return;
+        float furthest = 0;
+        for (const auto& [id, player] : game_.players()) furthest = std::max(furthest, player.distance);
+        audio::set_speed(1 + 0.4f * furthest / rules::kTrackLength);
     }
 
     net::Server& server_;

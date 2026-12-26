@@ -10,6 +10,7 @@
 
 #include "crater.hpp"
 
+#include <cmath>
 #include <map>
 #include <string>
 #include <variant>
@@ -17,6 +18,7 @@
 
 #include <raylib.h>
 
+#include "audio/audio.hpp"
 #include "battle.hpp"
 #include "net/layout.hpp"
 #include "overloaded.hpp"
@@ -52,9 +54,18 @@ public:
 
     void update(float dt) override {
         read_keyboard();
+        const float before = battle_.phase_time();
         battle_.update(dt);
+        // 3, 2, 1: the 3 comes with the start of the countdown
+        if (battle_.phase() == Phase::Countdown && std::floor(before) != std::floor(battle_.phase_time())) {
+            audio::play(audio::Sound::Tick);
+        }
         const std::vector<Happening> happenings = battle_.take_happenings();
-        for (const Happening& happening : happenings) tell_phones(happening);
+        for (const Happening& happening : happenings) {
+            tell_phones(happening);
+            make_sound(happening);
+        }
+        update_music();
         view_.update(battle_, happenings, dt);
     }
 
@@ -129,9 +140,39 @@ private:
         }, happening);
     }
 
+    void make_sound(const Happening& happening) {
+        using audio::Song;
+        using audio::Sound;
+        std::visit(Overloaded{
+            [&](const PhaseChanged& e) {
+                if (e.phase == Phase::Countdown) audio::play(Sound::Tick);
+                if (e.phase == Phase::Playing) {
+                    audio::play(Song::Crater);
+                    audio::play(Sound::Go);
+                }
+                if (e.phase == Phase::Winner) audio::play(battle_.winner() ? Song::Winner : Song::None);
+            },
+            [](const Fired&) { audio::play(Sound::Fire); },
+            [](const Exploded&) { audio::play(Sound::Explosion); },
+            [](const HeartLost&) { audio::play(Sound::Hurt); },
+            [](const Died&) { audio::play(Sound::Died); },
+        }, happening);
+    }
+
+    // Faster while the lava rises
+    void update_music() {
+        if (battle_.phase() != Phase::Playing) return;
+        const bool rising = battle_.lava() < rules::kLavaStart;
+        if (rising && !lava_rising_) audio::play(audio::Sound::LavaAlarm);
+        lava_rising_ = rising;
+        const float risen = (rules::kLavaStart - battle_.lava()) / (rules::kLavaStart - rules::kLavaTop);
+        audio::set_speed(1 + 0.4f * risen);
+    }
+
     net::Server& server_;
     Battle battle_;
     View view_;
+    bool lava_rising_ = false;
     std::map<net::PlayerId, std::vector<int>> held_;  // drive buttons that are down, newest last
 };
 

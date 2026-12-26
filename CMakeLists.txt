@@ -46,6 +46,7 @@ target_compile_options(arcade_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshad
 
 # --- Our code ---------------------------------------------------------------
 add_subdirectory(net)                # static library: networking
+add_subdirectory(audio)              # music and sound effects, made by code
 add_subdirectory(games/common)       # characters, screen, lobby: shared by the games
 add_subdirectory(games/button_demo)  # executable: first test "game"
 add_subdirectory(games/red_light)    # Red Light / Green Light

@@ -68,7 +68,7 @@ void View::draw_lobby(const Party& party) {
     screen_.centered(host ? to_utf8(party.members().at(*host).look.name) + ", press START when everyone is in"
                           : "The first phone to join is the host",
                      570, 28, kGold);
-    screen_.centered("Laptop: K keyboard player   ENTER start without phones   F11 fullscreen", 685, 14, GRAY);
+    screen_.centered("Laptop: K keyboard player   ENTER start without phones   M sound   F11 fullscreen", 685, 14, GRAY);
 }
 
 // ---- voting ---------------------------------------------------------------------

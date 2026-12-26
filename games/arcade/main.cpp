@@ -4,7 +4,7 @@
 // everyone votes for a game, the winning game plays one round, and then it's back to
 // the lobby with one more win for somebody.
 //
-// Laptop keys: F11 fullscreen, BACKSPACE stops the round, ESC quit.
+// Laptop keys: F11 fullscreen, M sound on/off, BACKSPACE stops the round, ESC quit.
 // Keyboard test player: K joins, ENTER starts when there are no phones, 1 and 2 vote.
 // (How to play each game with the keyboard: see red_light.cpp and crater.cpp.)
 //
@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <exception>
 #include <iostream>
 #include <memory>
@@ -21,6 +22,7 @@
 
 #include <raylib.h>
 
+#include "audio/audio.hpp"
 #include "characters.hpp"
 #include "crater/crater.hpp"
 #include "lobby.hpp"
@@ -47,7 +49,9 @@ public:
           screen_(screen),
           games_(std::move(games)),
           party_(static_cast<int>(games_.size())),
-          view_(screen, games_, "http://" + net::local_ipv4() + ":" + std::to_string(kPort)) {}
+          view_(screen, games_, "http://" + net::local_ipv4() + ":" + std::to_string(kPort)) {
+        audio::play(audio::Song::Lobby);
+    }
 
     void handle(const net::Event& event) {
         std::visit(Overloaded{
@@ -66,16 +70,22 @@ public:
     }
 
     void read_keyboard() {
+        if (IsKeyPressed(KEY_M)) audio::toggle_mute();
         if (IsKeyPressed(KEY_BACKSPACE)) party_.finish(std::nullopt);
         if (IsKeyPressed(KEY_K) && !party_.members().contains(kKeyboard)) party_.add(kKeyboard);
         if (IsKeyPressed(KEY_ENTER)) party_.start(kKeyboard);
         for (int i = 0; i < static_cast<int>(games_.size()); ++i) {
-            if (IsKeyPressed(KEY_ONE + i)) party_.vote(kKeyboard, i);
+            if (IsKeyPressed(KEY_ONE + i)) vote(kKeyboard, std::to_string(i));
         }
     }
 
     void update(float dt) {
+        const float left = party_.vote_time_left();
         party_.update(dt);
+        // The last five seconds of the voting tick
+        if (party_.phase() == Phase::Voting && left <= 5 && std::ceil(left) != std::ceil(party_.vote_time_left())) {
+            audio::play(audio::Sound::Tick);
+        }
         follow_phase();
         if (!game_) return;
         game_->update(dt);
@@ -95,6 +105,15 @@ private:
     void follow_phase() {
         if (party_.phase() == shown_phase_) return;
         shown_phase_ = party_.phase();
+        switch (shown_phase_) {
+            case Phase::Lobby: audio::play(audio::Song::Lobby); break;
+            case Phase::Voting: audio::play(audio::Song::Voting); break;
+            case Phase::Chosen:
+                audio::play(audio::Song::None);
+                audio::play(audio::Sound::Slam);
+                break;
+            case Phase::Playing: break;  // the game chooses its own music
+        }
         if (shown_phase_ == Phase::Playing) {
             game_ = games_[static_cast<std::size_t>(party_.chosen())]->create(server_, screen_, party_.seats());
             return;  // from here the game tells its players' phones what to show
@@ -105,6 +124,7 @@ private:
 
     void join(net::PlayerId id) {
         if (party_.add(id)) {
+            if (party_.phase() == Phase::Lobby) audio::play(audio::Sound::Join);
             send_screen(id);
         } else {
             waiting_.push_back(id);
@@ -128,6 +148,7 @@ private:
     void vote(net::PlayerId id, const std::string& number) {
         int game = -1;
         std::from_chars(number.data(), number.data() + number.size(), game);
+        if (party_.phase() == Phase::Voting) audio::play(audio::Sound::Vote);
         party_.vote(id, game);
         send_vote_status(id);
     }
@@ -198,6 +219,7 @@ void run() {
     SetConfigFlags(FLAG_VSYNC_HINT | FLAG_WINDOW_RESIZABLE);
     InitWindow(Screen::kWidth, Screen::kHeight, "JayJan Arcade");
     SetTargetFPS(60);
+    const audio::Device sound;
 
     {  // everything that draws must be destroyed before CloseWindow()
         Screen screen;
