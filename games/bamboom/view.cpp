@@ -325,18 +325,22 @@ void View::draw_ghost(const Panda& ghost) {
     screen_.turned(ghost.look.name, at.x, y + 28, 0, 12, color);
 }
 
-// The way it will really roll, with the first bounce.
+// The way it will really roll, with the rebound, and a ring where it will stop.
 void View::draw_aim(const Panda& panda, const std::vector<Vec>& path) {
     const Color color = mix(neon(panda.look.color), WHITE, 0.45f);
     constexpr std::size_t gap = 5, start = 8;
     for (std::size_t i = start; i + 1 < path.size(); i += gap) {
         const Vector2 at = to_pixels(path[i]);
         const Vec way = path[i + 1] - path[i];
-        const float fade = 1 - 0.75f * static_cast<float>(i) / static_cast<float>(path.size());
+        const float fade = 0.9f - 0.45f * static_cast<float>(i) / static_cast<float>(path.size());
         // The dots run along it
         const bool bright = static_cast<int>(time_ * 14) % 4 == static_cast<int>(i / gap) % 4;
         screen_.turned(">", at.x, at.y - 3, std::atan2(way.y, way.x) * RAD2DEG, bright ? 28.0f : 21.0f, Fade(color, fade));
     }
+    if (path.empty()) return;
+    const Vector2 rest = to_pixels(path.back());
+    screen_.turned("( )", rest.x, rest.y - 4, 0, 34 + 4 * std::sin(time_ * 8), Fade(color, 0.8f));
+    screen_.turned("x", rest.x, rest.y - 3, 0, 20, Fade(color, 0.8f));
 }
 
 // ---- effects ----------------------------------------------------------------------------------

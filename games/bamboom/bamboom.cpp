@@ -1,7 +1,7 @@
 // BAMBOOM: bomb tag with rolling pandas, seen from above. Last panda rolling wins.
 //
-// One stick: pull it and let go, and the panda rolls that way and
-// bounces off everything.
+// One stick: pull it and let go, and the panda rolls that way until
+// it hits something, rebounds and slowly stops.
 // Touching another panda passes the bomb on. Eating bamboo makes you faster for a moment. Whoever is out goes on as a ghost, which can
 // turn the others off course a little.
 //

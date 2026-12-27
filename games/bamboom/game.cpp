@@ -30,6 +30,7 @@ void Game::stick(net::PlayerId id, float x, float y) {
     // Let go. A tap in the middle of the stick isn't a direction.
     if (length(panda.aim) > 0.1f) {
         panda.way = normal(panda.aim);
+        panda.pace = 1;
         panda.rolling = true;  // during the countdown: it starts rolling on GO
     }
     panda.aim = {};
@@ -164,13 +165,22 @@ void Game::try_pass(net::PlayerId from, net::PlayerId to) {
 void Game::move(net::PlayerId id, Panda& panda, float dt) {
     panda.boost = std::max(0.0f, panda.boost - dt);
     if (!panda.rolling) return;
+    if (panda.pace < 1) {
+        panda.pace -= rules::kSlowing * dt;
+        if (panda.pace <= 0) {
+            panda.rolling = false;
+            return;
+        }
+    }
     // In small steps, so it can't jump over anything
-    float left = rules::kSpeed * (holds_bomb(id) ? rules::kHolderSpeed : 1) * (panda.boost > 0 ? rules::kBoostSpeed : 1) * dt;
+    float left = panda.pace * rules::kSpeed * (holds_bomb(id) ? rules::kHolderSpeed : 1) * (panda.boost > 0 ? rules::kBoostSpeed : 1) * dt;
     while (left > 0 && panda.rolling) {
         const float step = std::min(left, kPathStep);
         panda.at = panda.at + panda.way * step;
         left -= step;
+        const float pace = panda.pace;
         hit_obstacles(panda);
+        left *= panda.pace / pace;  // the rest of this frame is slower too
         for (const Vec& bamboo : arena_.bamboo_in(panda.at, rules::kRadius * 0.6f)) {  // yum
             cut_bamboo(bamboo);
             panda.boost = rules::kBoostSeconds;
@@ -198,23 +208,40 @@ void Game::grow_bamboo(float dt) {
 }
 
 std::optional<Arena::Contact> Game::bounce(const Arena& arena, Vec& at, Vec& way) {
-    const auto contact = arena.touch(at, rules::kRadius);
+    auto contact = arena.touch(at, rules::kRadius);
     if (!contact) return std::nullopt;
-    at = at + contact->normal * contact->depth;
+    if (dot(way, contact->normal) < 0 && !arena.touch(at - way * kPathStep, rules::kRadius)) {
+        // It's a little too far in already, and on something round that would change the angle.
+        // Go back to where it first touched: halve the distance until it's close enough.
+        float inside = 0, outside = kPathStep;
+        for (int i = 0; i < 8; ++i) {
+            const float half = (inside + outside) / 2;
+            (arena.touch(at - way * half, rules::kRadius) ? inside : outside) = half;
+        }
+        contact = arena.touch(at - way * inside, rules::kRadius);
+        at = at - way * outside;
+    } else {
+        at = at + contact->normal * contact->depth;
+    }
     const float into = -dot(way, contact->normal);
     if (into > 0) way = normal(way + contact->normal * (2 * into));
     return contact;
 }
 
+float Game::rebound(const Arena& arena, const Arena::Contact& contact) {
+    return arena.at(contact.x, contact.y) == Tile::Mushroom ? rules::kReboundMushroom : rules::kRebound;
+}
+
 void Game::hit_obstacles(Panda& panda) {
     for (int i = 0; i < 4; ++i) {  // in a corner it touches more than one thing
         const Vec before = panda.way;
-        const auto contact = bounce(arena_, panda.at, panda.way);
+        Vec still;  // pushed while it's at rest: no direction
+        const auto contact = bounce(arena_, panda.at, panda.rolling ? panda.way : still);
         if (!contact) return;
         if (!panda.rolling || dot(before, contact->normal) >= 0) continue;
+        panda.pace = std::min(panda.pace, rebound(arena_, *contact));
         const Vec edge = panda.at - contact->normal * rules::kRadius;
         if (arena_.at(contact->x, contact->y) == Tile::Mushroom) {
-            panda.boost = std::max(panda.boost, rules::kMushroomSeconds);
             happenings_.push_back(Boinged{edge, {static_cast<float>(contact->x) + 0.5f, static_cast<float>(contact->y) + 0.5f}});
         } else {
             happenings_.push_back(Bounced{edge});
@@ -227,14 +254,16 @@ std::vector<Vec> Game::path(net::PlayerId id) const {
     if (it == pandas_.end() || !it->second.alive || length(it->second.aim) <= 0.1f) return {};
     std::vector<Vec> points;
     Vec at = it->second.at, way = normal(it->second.aim);
-    int left = 90;
-    for (bool bounced = false; left > 0; --left) {
+    const float speed = rules::kSpeed * (holds_bomb(id) ? rules::kHolderSpeed : 1);
+    float pace = 1;
+    while (points.size() < 400) {  // 40 tiles: longer than the map, so it always hits something
         at = at + way * kPathStep;
-        if (bounce(arena_, at, way)) {
-            if (bounced) break;
-            bounced = true;
-            left = std::min(left, 35);
+        if (pace < 1) {  // slower with every step: v * v goes down evenly with the distance
+            const float squared = pace * pace - 2 * rules::kSlowing * kPathStep / speed;
+            if (squared <= 0) break;
+            pace = std::sqrt(squared);
         }
+        if (const auto contact = bounce(arena_, at, way)) pace = std::min(pace, rebound(arena_, *contact));
         points.push_back(at);
     }
     return points;
@@ -252,7 +281,7 @@ void Game::bump_pandas() {
             // Apart again
             const Vec away = distance > 0 ? between * (1 / distance) : Vec{1, 0};
             const Vec push = away * (rules::kRadius - distance / 2);
-            const Vec speed_one = one.rolling ? one.way : Vec{}, speed_two = two.rolling ? two.way : Vec{};
+            const Vec speed_one = one.rolling ? one.way * one.pace : Vec{}, speed_two = two.rolling ? two.way * two.pace : Vec{};
             one.at = one.at - push;
             two.at = two.at + push;
             // Both bounce off, unless they were already moving apart
@@ -261,6 +290,7 @@ void Game::bump_pandas() {
                 one.way = away * -1;
                 two.way = away;
                 one.rolling = two.rolling = true;
+                one.pace = two.pace = rules::kReboundPanda;
             }
             hit_obstacles(one);
             hit_obstacles(two);
