@@ -214,6 +214,22 @@ void Synth::play(Sound sound) {
             for (int i = 0; i < 3; ++i) add({Noise, 9000, 1500, 0.05f, 0.2f, 0, 0.035f * static_cast<float>(i)});
             break;
         case Sound::Boo: add({Triangle, 520, 330, 0.4f, 0.22f, 0.3f, 0, 0, 0.04f}); break;
+
+        case Sound::Coin:
+            add({Pulse, 988, 988, 0.05f, 0.18f, 0.6f, 0});
+            add({Pulse, 1319, 1319, 0.18f, 0.2f, 0, 0.05f});
+            break;
+        case Sound::CashIn:  // ka-ching
+            add({Noise, 6000, 2500, 0.06f, 0.25f, 0, 0});
+            add({Pulse, 1047, 1047, 0.08f, 0.2f, 0.5f, 0.07f});
+            add({Pulse, 1568, 1568, 0.1f, 0.2f, 0.5f, 0.14f});
+            add({Pulse, 2093, 2093, 0.35f, 0.2f, 0, 0.22f});
+            break;
+        case Sound::Huh: add({Triangle, 210, 340, 0.2f, 0.4f, 0.2f, 0}); break;  // a question
+        case Sound::Hey:
+            add({Square, 392, 415, 0.09f, 0.24f, 0.7f, 0});
+            add({Square, 784, 740, 0.28f, 0.26f, 0, 0.09f});
+            break;
         case Sound::Count: break;
     }
 }

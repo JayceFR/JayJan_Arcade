@@ -91,7 +91,7 @@ void Screen::begin() {
     ClearBackground({4, 4, 9, 255});
 }
 
-void Screen::end(Vector2 shake) {
+void Screen::end(Vector2 shake, float effects) {
     EndTextureMode();
 
     const Rectangle source = {0, 0, kWidth, -kHeight};  // render textures are upside down
@@ -109,11 +109,11 @@ void Screen::end(Vector2 shake) {
     for (const Vector2 o : {Vector2{-2, 0}, Vector2{2, 0}, Vector2{0, -2}, Vector2{0, 2},
                             Vector2{-4, -4}, Vector2{4, 4}}) {
         DrawTexturePro(picture_.texture, source, {target.x + o.x, target.y + o.y, target.width, target.height},
-                       {0, 0}, 0, Fade(WHITE, 0.1f));
+                       {0, 0}, 0, Fade(WHITE, 0.1f * effects));
     }
     EndBlendMode();
     for (int y = 0; y < GetScreenHeight(); y += 3) {
-        DrawRectangle(0, y, GetScreenWidth(), 1, {0, 0, 0, 70});  // scanlines
+        DrawRectangle(0, y, GetScreenWidth(), 1, {0, 0, 0, static_cast<unsigned char>(70 * effects)});  // scanlines
     }
     EndDrawing();
 }

@@ -52,5 +52,6 @@ add_subdirectory(games/button_demo)  # executable: first test "game"
 add_subdirectory(games/red_light)    # Red Light / Green Light
 add_subdirectory(games/crater)       # Crater: tanks on destructible ground
 add_subdirectory(games/bamboom)      # BAMBOOM: bomb tag with rolling pandas
+add_subdirectory(games/light_fingers)  # LIGHT FINGERS: thieves in a museum
 add_subdirectory(games/arcade)       # executable: lobby, voting, and all the games
 add_subdirectory(experiments)        # scratch programs: one per .cpp file

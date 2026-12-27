@@ -29,7 +29,9 @@ public:
     Screen& operator=(const Screen&) = delete;
 
     void begin();
-    void end(Vector2 shake = {0, 0});  // adds the effects and shows the picture
+    // Adds the effects and shows the picture. `effects` = how strong the glow and the scanlines
+    // are: 1 suits thin glowing letters, a detailed picture needs less.
+    void end(Vector2 shake = {0, 0}, float effects = 1);
 
     const Font& font() const { return font_; }
     Rectangle area() const;  // where the picture is in the window: the biggest 16:9 that fits

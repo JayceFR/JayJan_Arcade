@@ -117,7 +117,8 @@ void View::draw_card(const Party& party, int game, float x, float slot, bool lea
     }
 
     draw_art(info, {x - slot / 2 + 40, top + 14, slot - 80, 185}, 1);
-    screen_.turned(std::string(info.name), x, 418, 0, 46, leading ? mix(color, WHITE, 0.4f) : color);
+    const float name_size = std::min(46.0f, (slot - 50) / MeasureTextEx(screen_.font(), std::string(info.name).c_str(), 1, 0).x);
+    screen_.turned(std::string(info.name), x, 418, 0, name_size, leading ? mix(color, WHITE, 0.4f) : color);
     const float goal_size = std::min(17.0f, (slot - 60) / MeasureTextEx(screen_.font(), std::string(info.goal).c_str(), 1, 0).x);
     screen_.turned(std::string(info.goal), x, 460, 0, goal_size, Fade(WHITE, 0.75f));
 

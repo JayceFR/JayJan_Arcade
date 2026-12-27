@@ -348,6 +348,41 @@ Pattern bamboom() {
     return song;
 }
 
+// Soft shoes on a marble floor: a walking bass, finger snaps and a tune that stops to listen.
+// It gets faster while a guard is after somebody.
+Pattern light_fingers() {
+    Pattern song{.bpm = 116, .loop = true, .swing = 0.3f, .swing_unit = 2, .steps = {}};
+    const std::string walk = "1...3...5...7...", snaps = "....x.......x...", brushes = "x...x.x.x...x.x.";
+    const std::string tune = "D4 . - . F4 . - . A4 . G#4 . A4 . - . "
+                             "- - - - D5 . - . C5 . A4 . F4 . - . "
+                             "G4 . - . Bb4 . - . D5 . C#5 . D5 . - . "
+                             "- - - - E5 . - . C#5 . A4 . G4 . - . "
+                             "D4 . - . F4 . - . A4 . G#4 . A4 . D5 . "
+                             "F5 . . . D5 . - . Bb4 . - . G#4 . - . "
+                             "A4 . C#5 . E5 . G5 . E5 . C#5 . A4 . G4 . "
+                             "D4 . . . - . - . D5 . D4 . - . - . ";
+    const std::string tune_chords = "Dm7 Dm7 Gm7 A7 Dm7 Bb7 A7 Dm7";
+
+    add_section(song, {.chords = tune_chords, .bars = 8, .lead = tune, .bass = walk, .stabs = "......x-......x-",
+                       .kick = "x.......x.......", .snare = snaps, .hat = brushes, .fill = "....x...x.x.x.x.", .bright_from = 0.5f, .bright_to = 0.7f});
+    add_section(song, {.chords = "Gm7 Dm7 A7 Dm7 Gm7 Dm7 Bb7 A7", .bars = 8,
+                       .lead = "Bb5 . . . A5 . G5 . - . D5 . G5 . - . "
+                               "A5 . . . F5 . D5 . - . A4 . D5 . - . "
+                               "C#5 . E5 . G5 . . . F5 . E5 . C#5 . - . "
+                               "D5 . - . F5 . - . A5 . . . - . . . "
+                               "D5 . G5 . Bb5 . . . A5 . G5 . D5 . - . "
+                               "F5 . A5 . D6 . . . C6 . A5 . F5 . - . "
+                               "D5 . F5 . G#5 . F5 . Bb5 . . . G#5 . F5 . "
+                               "E5 . . . C#5 . . . A4 . . . - . . . ",
+                       .harmony = true, .bass = "1.-.3.-.5.-.8.-.", .arp = "....3.4.....4.3.", .stabs = "x.....x-....x.x-",
+                       .kick = "x.....x.x.......", .snare = snaps, .hat = "x.x.x.x.x.x.x.x.", .fill = "x...x...x.x.xxxx",
+                       .bright_from = 0.6f, .bright_to = 0.9f});
+    add_section(song, {.chords = tune_chords, .bars = 8, .lead = tune, .harmony = true, .bass = walk, .arp = "4...5...6...5...",
+                       .stabs = "..x-..x-..x-..x-", .kick = "x.......x.......", .snare = snaps, .hat = brushes,
+                       .fill = "x..x..x.x.x.xxxx", .bright_from = 0.7f, .bright_to = 0.9f});
+    return song;
+}
+
 // Played once: exactly as long as the winner screen.
 Pattern winner() {
     Pattern song{.bpm = 160, .loop = false, .swing = 0, .swing_unit = 1, .steps = {}};
@@ -368,7 +403,7 @@ Pattern winner() {
 }  // namespace
 
 std::array<Pattern, static_cast<std::size_t>(Song::Count)> load_songs() {
-    return {Pattern{}, lobby(), voting(), red_light(), crater(), bamboom(), winner()};  // in the order of enum Song
+    return {Pattern{}, lobby(), voting(), red_light(), crater(), bamboom(), light_fingers(), winner()};  // in the order of enum Song
 }
 
 }  // namespace audio
