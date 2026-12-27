@@ -23,6 +23,10 @@ int Thief::carried() const {
     return sum;
 }
 
+bool Thief::has_diamond() const {
+    return std::any_of(sack.begin(), sack.end(), [](const Loot& loot) { return loot.diamond(); });
+}
+
 int Thief::weight() const {
     int sum = 0;
     for (const Loot& loot : sack) sum += loot.weight;
@@ -42,7 +46,7 @@ Game::Game(const std::vector<Seat>& seats, unsigned seed)
         ++index;
     }
     place_guards(guards_for(index));
-    while (loot_.size() < loot_count_) place_loot(false);
+    while (common_loot() < loot_count_) place_loot(false);
     enter(Phase::Countdown);
 }
 
@@ -82,7 +86,32 @@ void Game::place_loot(bool restock) {
         loot_.push_back(gold ? Loot{at, 300, 2} : Loot{at, 100, 1});
         return;
     }
-    if (!restock) loot_count_ = loot_.size();  // full: don't try for ever
+    if (!restock) loot_count_ = common_loot();  // full: don't try for ever
+}
+
+// In the big hall at the back, as far from home as possible
+void Game::place_diamond() {
+    while (true) {
+        const Vec at = museum_.random_floor(rng_);
+        if (at.y > 6 || std::abs(at.x - Museum::kWidth / 2.0f) > 7) continue;
+        loot_.push_back({at, rules::kDiamond, rules::kDiamondWeight});
+        happenings_.push_back(DiamondAppeared{at});
+        return;
+    }
+}
+
+std::size_t Game::common_loot() const {
+    return static_cast<std::size_t>(std::count_if(loot_.begin(), loot_.end(), [](const Loot& loot) { return !loot.diamond(); }));
+}
+
+// A piece flies out of a sack and lands on the floor: not behind a wall, not in the hideout.
+void Game::drop(Loot loot, Vec from, Vec to) {
+    if (!museum_.sees(from, to)) to = from;
+    to = museum_.push_out(to, 0.25f);
+    loot.at = museum_.at(to) == Tile::Floor ? to : from;
+    loot.from = from;
+    loot.flying = rules::kFlies;
+    loot_.push_back(loot);
 }
 
 void Game::stick(net::PlayerId id, float x, float y) {
@@ -146,13 +175,18 @@ void Game::update(float dt) {
         return;
     }
 
+    if (phase_t_ >= rules::kDiamondAfter && phase_t_ - dt < rules::kDiamondAfter) place_diamond();
+    if (alarm() && time_left() + dt > rules::kAlarm) happenings_.push_back(AlarmStarted{});
+
+    for (Loot& loot : loot_) loot.flying = std::max(0.0f, loot.flying - dt);
     for (auto& [id, thief] : thieves_) {
         move(id, thief, dt);
         collect(id, thief);
     }
+    bump_thieves();
     for (Guard& guard : guards_) update_guard(guard, dt);
 
-    if (loot_.size() < loot_count_) {
+    if (common_loot() < loot_count_) {
         restock_ -= dt;
         if (restock_ <= 0) {
             place_loot(true);
@@ -165,6 +199,11 @@ void Game::update(float dt) {
 
 void Game::move(net::PlayerId id, Thief& thief, float dt) {
     thief.stunned = std::max(0.0f, thief.stunned - dt);
+    thief.shaken = std::max(0.0f, thief.shaken - dt);
+    if (length(thief.shove) > 0.3f) {
+        thief.at = museum_.push_out(thief.at + thief.shove * dt, rules::kRadius);
+        thief.shove = thief.shove * std::max(0.0f, 1 - 7 * dt);
+    }
     const float pull = length(thief.stick);
     thief.moving = pull > 0.15f && thief.stunned == 0;  // a resting thumb isn't a step
     thief.running = thief.moving && pull >= rules::kRunFrom;
@@ -194,11 +233,45 @@ void Game::collect(net::PlayerId id, Thief& thief) {
     }
     if (thief.stunned > 0) return;
     std::erase_if(loot_, [&](const Loot& loot) {
-        if (length(loot.at - thief.at) > rules::kReach) return false;
+        if (loot.flying > 0 || length(loot.at - thief.at) > rules::kReach) return false;
         thief.sack.push_back(loot);
         happenings_.push_back(PickedUp{id, loot.value, loot.at});
         return true;
     });
+}
+
+// Whoever runs into somebody knocks one piece out of their sack, the most valuable one.
+// When both run at each other, both lose one.
+void Game::bump_thieves() {
+    for (auto a = thieves_.begin(); a != thieves_.end(); ++a) {
+        for (auto b = std::next(a); b != thieves_.end(); ++b) {
+            Thief &one = a->second, &two = b->second;
+            const Vec apart = two.at - one.at;
+            const float distance = length(apart);
+            if (distance > rules::kBump || distance < 0.001f || safe(one) || safe(two) || !museum_.sees(one.at, two.at)) continue;
+            const Vec way = apart * (1 / distance);
+            const auto runs_into = [](const Thief& thief, Vec at_them) { return thief.running && thief.way.x * at_them.x + thief.way.y * at_them.y > 0.4f; };
+            const bool one_hits = runs_into(one, way) && two.shaken == 0, two_hits = runs_into(two, way * -1) && one.shaken == 0;
+            const auto hit = [&](net::PlayerId by, net::PlayerId id, Thief& thief, Vec push) {
+                thief.shaken = rules::kShaken;
+                thief.shove = push * rules::kShove;
+                const auto best = std::max_element(thief.sack.begin(), thief.sack.end(), [](const Loot& x, const Loot& y) { return x.value < y.value; });
+                int value = 0;
+                if (best != thief.sack.end()) {
+                    const Loot loot = *best;
+                    value = loot.value;
+                    thief.sack.erase(best);
+                    // To the side: both have to go and get it
+                    const float side = random(0, 1) < 0.5f ? -1.0f : 1.0f;
+                    drop(loot, thief.at, thief.at + Vec{-push.y, push.x} * (1.6f * side) + push * 0.4f);
+                }
+                happenings_.push_back(Bumped{by, id, thief.at, value});
+                make_noise(id, thief.at);
+            };
+            if (one_hits) hit(a->first, b->first, two, way);
+            if (two_hits) hit(b->first, a->first, one, way * -1);
+        }
+    }
 }
 
 void Game::make_noise(net::PlayerId id, Vec at) {
@@ -221,18 +294,14 @@ void Game::catch_thief(net::PlayerId id, Thief& thief) {
     // Everything falls out of the sack, in a circle
     const auto count = static_cast<float>(thief.sack.size());
     float index = 0;
-    for (Loot loot : thief.sack) {
+    for (const Loot& loot : thief.sack) {
         const float far = count == 1 ? 0 : 0.5f + 0.1f * count;
-        loot.at = thief.at + towards(2 * kPi * index / count) * far;
-        // Not behind a wall and not in the hideout
-        if (!museum_.sees(thief.at, loot.at)) loot.at = thief.at;
-        loot.at = museum_.push_out(loot.at, 0.25f);
-        if (museum_.at(loot.at) != Tile::Floor) loot.at = thief.at;
-        loot_.push_back(loot);
+        drop(loot, thief.at, thief.at + towards(2 * kPi * index / count) * far);
         ++index;
     }
     thief.sack.clear();
     thief.at = Museum::kHideout;
+    thief.shove = {};
     thief.stunned = rules::kStunned;
     thief.moving = thief.running = false;
 }
@@ -246,6 +315,14 @@ float Game::light(const Guard& guard, Vec point) const {
     if (distance > 0.01f && std::abs(turn_between(guard.angle, std::atan2(way.y, way.x))) > rules::kLightHalf) return 0;
     if (!museum_.sees(guard.at, point)) return 0;
     return 1 - 0.8f * distance / rules::kLightLength;
+}
+
+bool Game::sees(const Guard& guard, const Thief& thief) const {
+    if (light(guard, thief.at) > 0) return true;
+    if (!thief.has_diamond()) return false;
+    const Vec way = thief.at - guard.at;
+    return length(way) < rules::kDiamondSeen && std::abs(turn_between(guard.angle, std::atan2(way.y, way.x))) < rules::kLightHalf &&
+           museum_.sees(guard.at, thief.at);
 }
 
 void Game::look_around(Guard& guard) {
@@ -274,7 +351,7 @@ void Game::look_for_thieves(Guard& guard, float dt) {
     float distance = 1000;
     for (const auto& [id, thief] : thieves_) {
         const float d = length(thief.at - guard.at);
-        if (safe(thief) || d >= distance || light(guard, thief.at) <= 0) continue;
+        if (safe(thief) || d >= distance || !sees(guard, thief)) continue;
         closest = id;
         distance = d;
     }
@@ -289,7 +366,7 @@ void Game::look_for_thieves(Guard& guard, float dt) {
         return;
     }
     if (guard.notice == 0) happenings_.push_back(Noticed{*closest});
-    guard.notice += dt / rules::kNotice * (2 - distance / rules::kLightLength);
+    guard.notice += dt / rules::kNotice * std::max(1.0f, 2 - distance / rules::kLightLength);
     if (guard.notice < 1) return;
     guard.mood = Mood::Chase;
     guard.target = closest;
@@ -299,16 +376,17 @@ void Game::look_for_thieves(Guard& guard, float dt) {
 }
 
 void Game::update_guard(Guard& guard, float dt) {
+    const float hurry = alarm() ? rules::kAlarmFaster : 1;
     guard.ignores = std::max(0.0f, guard.ignores - dt);
     look_for_thieves(guard, dt);
     switch (guard.mood) {
         case Mood::Patrol:
             if (guard.notice > 0) break;  // stops: "is there somebody?"
-            if (walk(guard, guard.route[guard.next], rules::kPatrol, dt)) guard.next = (guard.next + 1) % guard.route.size();
+            if (walk(guard, guard.route[guard.next], rules::kPatrol * hurry, dt)) guard.next = (guard.next + 1) % guard.route.size();
             break;
         case Mood::Curious:
             guard.wait = std::max(0.0f, guard.wait - dt);
-            if (guard.wait == 0 && guard.notice == 0 && walk(guard, guard.goal, rules::kCurious, dt)) {
+            if (guard.wait == 0 && guard.notice == 0 && walk(guard, guard.goal, rules::kCurious * hurry, dt)) {
                 look_around(guard);
                 guard.ignores = rules::kIgnores;
             }
@@ -329,7 +407,7 @@ void Game::update_guard(Guard& guard, float dt) {
             guard.lost += dt;
             // For a moment they still know where the thief went, then only where they lost them
             if (guard.lost < 0.4f) guard.goal = it->second.at;
-            const bool arrived = walk(guard, guard.goal, rules::kChase, dt);
+            const bool arrived = walk(guard, guard.goal, rules::kChase * (alarm() ? rules::kAlarmChase : 1), dt);
             if (guard.lost > rules::kLoses || (arrived && guard.lost >= 0.4f)) look_around(guard);
             break;
         }

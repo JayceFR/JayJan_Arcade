@@ -4,6 +4,7 @@
 #   view.cpp           the drawing: puts room and papers together
 #   room.cpp           the building in 3D and its light
 #   papers.cpp         the paper people and things
+#   puppets.hpp        the players' heads and bodies as text
 #   light_fingers.cpp  connects phones, rules, drawing and sounds
 add_library(light_fingers STATIC light_fingers.cpp game.cpp museum.cpp view.cpp room.cpp papers.cpp)
 target_include_directories(light_fingers PUBLIC ${PROJECT_SOURCE_DIR}/games)  # "light_fingers/light_fingers.hpp"

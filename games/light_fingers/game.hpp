@@ -3,7 +3,7 @@
 // networking, so it can be tested without a window (light_fingers_tests).
 //
 // Money only counts in the hideout. The more a thief carries, the slower they are. Tiptoeing is
-// silent, running can be heard. Whoever a guard catches drops everything and is back at the hideout.
+// silent, running can be heard. Running into a thief knocks a piece out of their sack. Whoever a guard catches drops everything and is back at the hideout.
 
 #include <cstddef>
 #include <map>
@@ -32,7 +32,21 @@ inline constexpr float kStepSeconds = 0.4f;  // a runner makes a noise this ofte
 // Loot
 inline constexpr float kReach = 0.65f;       // tiles
 inline constexpr float kFarFromHideout = 10;     // tiles: only out there is gold
+inline constexpr int kDiamond = 500;         // dollars. There's only one, it's heavy, and it shines:
+inline constexpr int kDiamondWeight = 5;
+inline constexpr float kDiamondAfter = 30;   // seconds until it appears
+inline constexpr float kDiamondSeen = 8.5f;  // tiles: guards see its thief from this far, light or not
 inline constexpr float kRestock = 1.5f;      // seconds until something new appears
+
+// Bumping into each other
+inline constexpr float kBump = 0.8f;         // tiles between them
+inline constexpr float kShove = 5;           // tiles per second, slowing down
+inline constexpr float kShaken = 1.5f;       // seconds until the same thief can be bumped again
+inline constexpr float kFlies = 0.45f;       // seconds a piece is in the air: nobody can catch it
+
+// The end
+inline constexpr float kAlarm = 20;          // the last seconds
+inline constexpr float kAlarmFaster = 1.4f, kAlarmChase = 1.08f;  // times. An empty runner still gets away
 
 // Guards
 inline constexpr float kGuardRadius = 0.4f;
@@ -52,6 +66,10 @@ struct Loot {
     Vec at;
     int value;   // dollars
     int weight;
+    Vec from = {};      // where it's flying from
+    float flying = 0;   // seconds until it lands
+
+    bool diamond() const { return value >= rules::kDiamond; }
 };
 
 struct Thief {
@@ -61,6 +79,8 @@ struct Thief {
     Vec way = {0, -1};      // where they walk or last walked, length 1
     bool moving = false, running = false;
     float stunned = 0;      // seconds
+    float shaken = 0;       // seconds after being bumped
+    Vec shove;              // pushed away, tiles per second
     float next_step = 0;    // seconds until the next noise
     std::vector<Loot> sack;
     int banked = 0;         // dollars in the hideout
@@ -68,6 +88,7 @@ struct Thief {
 
     int carried() const;
     int weight() const;
+    bool has_diamond() const;
 };
 
 enum class Mood { Patrol, Curious, Chase, LookAround };
@@ -97,7 +118,10 @@ struct Heard { Vec guard; };
 struct Noticed { net::PlayerId id; };            // in the light, but there's still time
 struct Spotted { net::PlayerId id; Vec guard; };
 struct Caught { net::PlayerId id; Vec at; int value; };
-using Happening = std::variant<PhaseChanged, PickedUp, Banked, Noise, Heard, Noticed, Spotted, Caught>;
+struct Bumped { net::PlayerId by, id; Vec at; int value; };  // value: what fell out, 0 = nothing
+struct AlarmStarted {};
+struct DiamondAppeared { Vec at; };
+using Happening = std::variant<PhaseChanged, PickedUp, Banked, Noise, Heard, Noticed, Spotted, Caught, Bumped, AlarmStarted, DiamondAppeared>;
 
 class Game {
 public:
@@ -121,14 +145,22 @@ public:
     // The view draws exactly this, so what looks dark is dark.
     float light(const Guard& guard, Vec point) const;
 
+    // Can this guard see this thief? In the light, or from further away with the diamond.
+    bool sees(const Guard& guard, const Thief& thief) const;
+    bool alarm() const { return phase_ == Phase::Playing && time_left() <= rules::kAlarm; }
+
     static int guards_for(int players) { return players <= 4 ? 3 : 4; }
-    static int loot_for(int players) { return 10 + 2 * players; }
+    static int loot_for(int players) { return 10 + 2 * players; }  // without the diamond
 
 private:
     void enter(Phase phase);
     float random(float low, float high);
     void place_guards(int count);
     void place_loot(bool restock);
+    void place_diamond();
+    void drop(Loot loot, Vec from, Vec to);
+    void bump_thieves();
+    std::size_t common_loot() const;  // without the diamond
     void move(net::PlayerId id, Thief& thief, float dt);
     void collect(net::PlayerId id, Thief& thief);
     void make_noise(net::PlayerId id, Vec at);

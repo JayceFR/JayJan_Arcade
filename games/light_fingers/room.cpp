@@ -43,6 +43,7 @@ in vec4 color;
 uniform sampler2D texture0;  // the torches' light
 uniform sampler2D texture1;  // how high everything is
 uniform float time;
+uniform float alarm;  // 0 or 1
 out vec4 result;
 
 const vec2 kSize = vec2(32.0, 16.0);
@@ -66,6 +67,22 @@ void main() {
         vec2 tile = floor(p);
         bool even = mod(tile.x + tile.y, 2.0) < 0.5;
         base = even ? vec3(0.60, 0.55, 0.52) : vec3(0.36, 0.31, 0.36);
+        // Every wing has its own colour, so you always know where you are
+        float wing = smoothstep(5.0, 9.0, abs(p.x - 16.0));
+        vec3 side = p.x < 16.0 ? (even ? vec3(0.36, 0.60, 0.60) : vec3(0.18, 0.34, 0.40)) : (even ? vec3(0.66, 0.48, 0.42) : vec3(0.42, 0.24, 0.27));
+        base = mix(base, side, wing * 0.8);
+        // A star in the floor of the big hall
+        vec2 star = p - vec2(16.0, 4.0);
+        float far = length(star), angle = atan(star.y, star.x);
+        float points = 1.25 + 0.75 * cos(angle * 8.0);
+        if (far < 2.5) base = far < points ? vec3(0.85, 0.62, 0.28) : vec3(0.20, 0.25, 0.50);
+        if (abs(far - 2.6) < 0.2) base = vec3(0.80, 0.70, 0.55);
+        // The long carpet from one end to the other
+        float across = abs(p.y - 8.0);
+        if (across < 0.95 && p.x > 1.5 && p.x < 30.5) {
+            base = mod(floor(p.x * 1.0) + floor(across * 2.0), 2.0) < 0.5 ? vec3(0.24, 0.26, 0.62) : vec3(0.18, 0.18, 0.48);
+            if (across > 0.6) { base = vec3(0.88, 0.64, 0.30); made_of = 11; }
+        }
         base += 0.08 * (hash(tile) - 0.5);
         shine = 0.35;
     } else if (stuff == 1) {  // wallpaper above, wood below, gold in between
@@ -96,8 +113,21 @@ void main() {
         if (border > 0.80) base = vec3(0.18, 0.20, 0.45);
         if (border > 0.93) base = vec3(0.93, 0.80, 0.55);
         base *= 0.92 + 0.08 * noise(p * 40.0);
+    } else if (stuff == 5 && p.y > 16.95) {  // the street, with a dashed line in the middle
+        base = vec3(0.17, 0.17, 0.24) * (0.8 + 0.4 * noise(p * 6.0));
+        made_of = 8;
+        if (abs(p.y - 17.85) < 0.2 && fract(p.x / 2.0) < 0.5) { base = vec3(0.85, 0.80, 0.60); made_of = 11; }
+    } else if (stuff == 5 && p.y > 16.1) {  // the pavement
+        base = mod(floor(p.x) , 2.0) < 0.5 ? vec3(0.42, 0.40, 0.48) : vec3(0.35, 0.33, 0.42);
+        made_of = 9;
     } else if (stuff == 5) {  // the garden
         base = mix(vec3(0.10, 0.22, 0.17), vec3(0.17, 0.33, 0.22), noise(p * 1.5) * 0.6 + noise(p * 14.0) * 0.4);
+        base *= 1.35;
+        float bed = noise(p * 0.8 + 11.0), flower = hash(floor(p * vec2(4.2, 2.6)));  // flower beds
+        if (bed > 0.55 && flower > 0.62) {
+            base = flower > 0.88 ? vec3(0.95, 0.45, 0.65) : flower > 0.75 ? vec3(0.95, 0.80, 0.35) : vec3(0.70, 0.60, 1.0);
+            made_of = 10;
+        }
     }
 
     // The moon comes in from the top left. Walls throw long soft shadows.
@@ -130,6 +160,16 @@ void main() {
     if (stuff == 2) torch *= 0.25;
     if (stuff == 5) torch *= 0.0;
     light += torch * 2.4;
+
+    // Street lamps shine on the pavement and the front of the museum
+    if (at.z > 15.5) {
+        for (int i = 0; i < 4; ++i) {
+            vec3 way = vec3(i == 0 ? 3.0 : i == 1 ? 11.5 : i == 2 ? 20.5 : 29.0, 1.8, 16.8) - at;
+            light += vec3(1.0, 0.80, 0.45) * 2.6 * max(0.15, dot(normal, normalize(way))) / (1.0 + 0.55 * dot(way, way));
+        }
+    }
+    // Alarm: the walls flash. The floor stays as it is, there the light matters
+    if (alarm > 0.5 && (stuff == 1 || stuff == 2)) light += vec3(0.9, 0.05, 0.08) * (0.5 + 0.5 * sin(time * 8.0 + p.x * 0.25));
 
     // The two lanterns of the hideout
     for (int i = 0; i < 2; ++i) {
@@ -295,7 +335,9 @@ void Room::light(const Game& game, float time) {
     UpdateTexture(material_.maps[MATERIAL_MAP_DIFFUSE].texture, torches_.data());
 }
 
-void Room::draw(float time) const {
+void Room::draw(float time, bool alarm) const {
+    const float flash = alarm ? 1 : 0;
+    SetShaderValue(material_.shader, GetShaderLocation(material_.shader, "alarm"), &flash, SHADER_UNIFORM_FLOAT);
     SetShaderValue(material_.shader, GetShaderLocation(material_.shader, "time"), &time, SHADER_UNIFORM_FLOAT);
     DrawMesh(mesh_, material_, MatrixIdentity());
 }

@@ -55,6 +55,7 @@ private:
         Vec last;
         float walked = 0;  // tiles
         float side = 1;    // 1 = looks to the right, -1 = to the left, in between = turning
+        float wants = 1;   // the side it turns to
     };
     // One upright piece of paper. They're drawn from back to front.
     struct Paper {
@@ -74,12 +75,17 @@ private:
 
     Color lit(const Game& game, Vec at, float least) const;  // the light that falls on paper there
     void add_garden();
+    void add_street(const Game& game);
     void add_exhibits(const Game& game);
     void add_hideout(const Game& game);
     void add_loot(const Game& game);
     void add_thieves(const Game& game);
     void add_guards(const Game& game);
     void draw_paper(const Paper& paper) const;
+    struct Car {
+        float x, way;  // way: 1 = to the right
+        int look;
+    };
     void draw_flat(Texture2D picture, Vec at, float width, float depth, Color color) const;  // on the floor
     void draw_room(const Game& game);    // into room_picture_, small and smooth
     void draw_scene(const Game& game);   // that as characters, and the papers in it
@@ -102,6 +108,10 @@ private:
     std::vector<Pop> pops_;
     std::map<net::PlayerId, Walker> thieves_;
     std::vector<Walker> guards_;
+    std::vector<Car> cars_;
+    float next_car_ = 1;    // seconds
+    float alarm_ = -1;      // seconds since the alarm went off, -1 = quiet
+    float diamond_ = 10;    // seconds since the diamond appeared
     float time_ = 0, shake_ = 0;
     std::mt19937 rng_{std::random_device{}()};
 };

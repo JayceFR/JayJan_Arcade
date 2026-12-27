@@ -102,7 +102,7 @@ int main(int argc, char** argv) {
     const char* sounds[] = {"join", "vote", "tick", "go", "slam", "green_light", "warning", "red_light", "caught",
                             "fire", "explosion", "hurt", "died", "lava_alarm",
                             "bomb_given", "bomb_passed", "bump", "thud", "scrape", "boing", "crunch", "boo",
-                            "coin", "cash_in", "huh", "hey"};
+                            "coin", "cash_in", "huh", "hey", "sparkle", "siren"};
     bool all_heard = true, all_end = true;
     for (int i = 0; i < static_cast<int>(Sound::Count); ++i) {
         const auto fresh = std::make_unique<Synth>();

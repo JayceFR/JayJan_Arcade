@@ -12,6 +12,9 @@ namespace light_fingers {
 
 class Room {
 public:
+    static constexpr float kStreet = 17.35f;               // z where the cars drive
+    static constexpr float kLamps[] = {3, 11.5f, 20.5f, 29};  // x of the street lamps
+    static constexpr float kLampZ = 16.6f;
     static constexpr float kWallHeight = 0.9f, kFrontHeight = 0.3f, kPedestal = 0.45f;
 
     explicit Room(const Museum& museum);
@@ -21,7 +24,7 @@ public:
 
     // Works out where the torches shine. Before drawing, once per picture.
     void light(const Game& game, float time);
-    void draw(float time) const;  // between BeginMode3D and EndMode3D
+    void draw(float time, bool alarm) const;  // between BeginMode3D and EndMode3D
 
 private:
     static constexpr int kDots = 8;  // the light is worked out for 8 x 8 points per tile

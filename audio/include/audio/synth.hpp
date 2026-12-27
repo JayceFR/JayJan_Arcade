@@ -18,7 +18,7 @@ enum class Sound {
     GreenLight, Warning, RedLight, Caught,      // Red Light
     Fire, Explosion, Hurt, Died, LavaAlarm,     // Crater
     BombGiven, BombPassed, Bump, Thud, Scrape, Boing, Crunch, Boo,  // Bamboom
-    Coin, CashIn, Huh, Hey,                     // Light Fingers
+    Coin, CashIn, Huh, Hey, Sparkle, Siren,     // Light Fingers
     Count
 };
 

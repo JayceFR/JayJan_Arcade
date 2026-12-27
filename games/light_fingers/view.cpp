@@ -62,6 +62,10 @@ void main() {
     else if (stuff == 3) letter = random < 0.6 ? 8 : 5;                           // stone stands
     else if (stuff == 4) letter = mod(cell.x + 2.0 * mod(cell.y, 2.0), 4.0) < 1.0 ? 7 : 16;  // carpet  * x
     else if (stuff == 5) letter = random < 0.25 ? 14 : random < 0.5 ? 2 : random < 0.7 ? 15 : 0;  // grass
+    else if (stuff == 8) letter = random < 0.3 ? 1 : random < 0.4 ? 2 : 0;   // street
+    else if (stuff == 9) letter = mod(cell.x, 5.0) < 1.0 ? 13 : 1;           // pavement
+    else if (stuff == 10) letter = random < 0.6 ? 7 : 17;                    // flowers  * o
+    else if (stuff == 11) letter = 5;                                        // lines and borders
     else if (stuff == 6) letter = 5;   // edges
     else if (stuff == 7) letter = 13;
 
@@ -71,6 +75,9 @@ void main() {
     result = vec4(mix(paper, written, ink), 1.0);
 }
 )";
+
+// How big the players are drawn. At 0.78 they're a bit smaller than the guards.
+constexpr float kPlayerSize = 0.78f;
 
 // Paper leans away from us, so it's made taller to look right
 constexpr float kStretch = 1.8f;
@@ -99,7 +106,7 @@ View::View(Screen& screen, const Game& game)
 
     // From above and a bit from the front. A small angle of view looks like a model on a table.
     constexpr float down = 58 * DEG2RAD, far = 70;
-    camera_.target = {Museum::kWidth / 2.0f, 0, 7.15f};
+    camera_.target = {Museum::kWidth / 2.0f, 0, 8.35f};
     camera_.position = {camera_.target.x, far * std::sin(down), camera_.target.z + far * std::cos(down)};
     camera_.up = {0, 1, 0};
     camera_.fovy = 15.9f;
@@ -156,14 +163,29 @@ Color View::lit(const Game& game, Vec at, float least) const {
     return {byte(r), byte(g), byte(b), 255};
 }
 
-// Trees behind the museum and bushes in front of it
+// Trees and hedges behind the museum, and street lamps in front of it
 void View::add_garden() {
     for (int i = 0; i < 24; ++i) {
         const float a = hash2(i, 5), b = hash2(i, 6), size = 1.9f + 0.9f * a;
         const float x = -4 + 1.75f * static_cast<float>(i) + 0.8f * b;
-        const auto shade = static_cast<unsigned char>(95 + 60 * b);
-        stage_.push_back({papers_.tree(), {x, -0.5f - 1.2f * a}, 0, size, 1, 0.02f * std::sin(time_ + 5 * a), 1, {shade, shade, static_cast<unsigned char>(shade + 25), 255}});
+        const auto shade = static_cast<unsigned char>(115 + 70 * b);
+        stage_.push_back({papers_.tree(), {x, -1.3f - 1.2f * a}, 0, size, 1, 0.02f * std::sin(time_ + 5 * a), 1, {shade, shade, static_cast<unsigned char>(shade + 25), 255}});
     }
+    for (int i = 0; i < 9; ++i) stage_.push_back({papers_.hedge(), {0.2f + 3.95f * static_cast<float>(i), -0.35f}, 0, 3.7f, 1, 0, 0.75f, {205, 205, 225, 255}});
+    for (const float x : Room::kLamps) stage_.push_back({papers_.lamp(), {x, Room::kLampZ}, 0, 1, 1, 0, 0.75f, WHITE});
+}
+
+// Now and then a car drives by. When the alarm goes off, two police cars come and stay.
+void View::add_street(const Game&) {
+    for (const Car& car : cars_) {
+        const float bump = 0.03f * std::abs(std::sin(car.x * 3));
+        stage_.push_back({papers_.car(car.look), {car.x, Room::kStreet + (car.way > 0 ? 0.75f : 0.05f)}, bump, 2.9f, car.way, 0, 0.8f, {215, 215, 235, 255}});
+    }
+    if (alarm_ < 0) return;
+    const float come = std::min(1.0f, alarm_ / 1.8f), late = (1 - come) * (1 - come);  // brakes softly
+    const bool blue = std::fmod(time_, 0.5f) < 0.25f;
+    stage_.push_back({papers_.police(blue, false), {8 - 16 * late, Room::kStreet + 0.6f}, 0, 3.1f, 1, 0, 0.85f, WHITE});
+    stage_.push_back({papers_.police(!blue, true), {24 + 16 * late, Room::kStreet + 0.6f}, 0, 3.1f, 1, 0, 0.85f, WHITE});
 }
 
 void View::add_exhibits(const Game& game) {
@@ -204,10 +226,19 @@ void View::add_hideout(const Game& game) {
 
 void View::add_loot(const Game& game) {
     for (const Loot& loot : game.loot()) {
+        // It flies in an arc from where it was dropped
+        const float t = loot.flying / rules::kFlies;
+        const Vec at = loot.at + (loot.from - loot.at) * t;
+        const float up = 4 * t * (1 - t) * 1.3f;
+        if (loot.diamond()) {
+            const float fall = std::max(0.0f, 1 - diamond_ / 0.6f);  // comes down from the sky
+            stage_.push_back({papers_.diamond(), at, 0.35f + up + 9 * fall * fall + 0.12f * std::sin(time_ * 3), 1.45f, std::cos(time_ * 1.7f), 0, 1, WHITE});
+            continue;
+        }
         const bool gold = loot.value >= 300;
         const float bob = 0.5f + 0.5f * std::sin(time_ * 3 + loot.at.x * 3 + loot.at.y);
         const float width = gold ? 1.05f : 0.85f;
-        stage_.push_back({gold ? papers_.gold() : papers_.cash(), loot.at, 0.12f + 0.1f * bob, width, 1, 0.06f * std::sin(time_ * 2 + loot.at.x), 1, lit(game, loot.at, 0.92f)});
+        stage_.push_back({gold ? papers_.gold() : papers_.cash(), at, 0.12f + 0.1f * bob + up, width, 1, 0.06f * std::sin(time_ * 2 + loot.at.x), 1, lit(game, loot.at, 0.92f)});
     }
 }
 
@@ -218,14 +249,33 @@ void View::add_thieves(const Game& game) {
         const float beat = walker.walked * (thief.running ? 3.6f : 5);
         const float hop = thief.running ? 0.22f * std::abs(std::sin(beat)) : 0;
         float tilt = thief.moving ? (thief.running ? 0.13f : 0.06f) * std::sin(beat) : 0.02f * std::sin(time_ * 2 + static_cast<float>(id));
+        if (thief.shaken > rules::kShaken - 0.4f) tilt = 0.3f * std::sin(time_ * 30);
         if (thief.stunned > 0) tilt = 0.25f * std::sin(time_ * 14);
-        const float tall = thief.moving && !thief.running ? 0.85f : 1;
-        const Color tint = lit(game, thief.at, 0.85f);
-        if (const int weight = thief.weight(); weight > 0) {  // the sack on the back, a bit behind them
-            const float size = std::min(1.25f, 0.55f + 0.09f * static_cast<float>(weight));
-            stage_.push_back({papers_.sack(), thief.at + Vec{-0.34f * walker.side, -0.04f}, 0.3f + hop, size, 1, tilt * 1.5f, 1, tint});
+        const Color tint = lit(game, thief.at, 0.95f);
+
+        // Away from us: we see their back. Otherwise they look scared when a guard is after them.
+        const bool away = thief.moving && thief.way.y < -0.75f;
+        const bool hunted = std::any_of(game.guards().begin(), game.guards().end(), [&](const Guard& guard) {
+            return guard.target == id || (guard.notice > 0 && game.sees(guard, thief));
+        });
+        const bool blink = std::fmod(time_ + 1.7f * static_cast<float>(id), 3.6f) < 0.13f;
+        const Face face = away ? Face::Back : hunted || thief.stunned > 0 ? Face::Scared : blink ? Face::Blink : Face::Normal;
+        const bool stride = std::sin(beat) > 0;
+        const Pose pose = !thief.moving ? Pose::Stand : thief.running ? (stride ? Pose::RunA : Pose::RunB) : (stride ? Pose::WalkA : Pose::WalkB);
+
+        // Tiptoeing: the head sinks into the shoulders. The head follows the body a bit later.
+        const bool sneaks = thief.moving && !thief.running;
+        const float neck = kPlayerSize * ((sneaks ? 0.68f : 0.95f) + (thief.running ? 0.1f * std::sin(beat * 2 - 0.8f) : 0.03f * std::sin(time_ * 2.4f + static_cast<float>(id))));
+        const float nod = tilt * 0.6f + (thief.moving ? 0.05f * std::sin(beat - 0.9f) : 0);
+        const Vec shoulders = {-std::sin(tilt) * neck * walker.side, 0.02f};
+
+        if (const int weight = thief.weight(); weight > 0) {  // the sack on their back
+            const float size = kPlayerSize * std::min(1.45f, 0.75f + 0.09f * static_cast<float>(weight));
+            stage_.push_back({papers_.sack(), thief.at + (away ? Vec{0, 0.05f} : Vec{-0.6f * kPlayerSize * walker.side, -0.04f}), 0.2f + hop, size, 1, tilt * 1.5f, 1, tint});
         }
-        stage_.push_back({papers_.thief(id, std::sin(beat) > 0), thief.at, hop, 1.3f, 1, tilt, tall, tint});
+        if (thief.has_diamond()) stage_.push_back({papers_.diamond(), thief.at + Vec{0, -0.02f}, neck + 2.3f * kPlayerSize + hop, 0.85f, std::cos(time_ * 2), 0, 1, WHITE});
+        stage_.push_back({papers_.body(id, pose), thief.at, hop, 1.2f * kPlayerSize, walker.side, tilt, sneaks ? 0.85f : 1, tint});
+        stage_.push_back({papers_.head(id, face), thief.at + shoulders, hop + neck, 1.65f * kPlayerSize, walker.side, nod, 1, tint});
     }
 }
 
@@ -284,14 +334,27 @@ void View::draw_room(const Game& game) {
     BeginMode3D(camera_);
     rlDisableBackfaceCulling();
     rlDisableColorBlend();  // alpha says what it's made of here, not how transparent it is
-    room_.draw(time_);
+    room_.draw(time_, alarm_ >= 0);
     rlEnableColorBlend();
 
     rlColorMask(true, true, true, false);  // and that must stay
     rlDisableDepthMask();
     for (const auto& [id, thief] : game.thieves()) draw_flat(papers_.glow(), thief.at, 1.3f, 0.9f, {0, 0, 0, 230});
     for (const Guard& guard : game.guards()) draw_flat(papers_.glow(), guard.at, 1.5f, 1, {0, 0, 0, 230});
-    for (const Loot& loot : game.loot()) draw_flat(papers_.glow(), loot.at, 2.2f, 1.8f, loot.value >= 300 ? Color{255, 190, 60, 150} : Color{70, 230, 110, 120});
+    const float beat = 0.85f + 0.15f * std::sin(time_ * 5);
+    for (const Loot& loot : game.loot()) {
+        if (loot.diamond()) draw_flat(papers_.glow(), loot.at, 6 * beat, 5 * beat, {90, 225, 255, 215});
+    }
+    for (const auto& [id, thief] : game.thieves()) {
+        if (thief.has_diamond()) draw_flat(papers_.glow(), thief.at, 5 * beat, 4.2f * beat, {90, 225, 255, 200});
+    }
+    // Headlights, and the police
+    for (const Car& car : cars_) draw_flat(papers_.glow(), {car.x + car.way * 3, Room::kStreet + (car.way > 0 ? 0.75f : 0.05f)}, 4.5f, 1.5f, {255, 235, 160, 200});
+    if (alarm_ > 1) {
+        const bool blue = std::fmod(time_, 0.5f) < 0.25f;
+        for (const float x : {8.0f, 24.0f}) draw_flat(papers_.glow(), {x, 17.4f}, 13, 4.5f, (x < 16) == blue ? Color{60, 120, 255, 230} : Color{255, 50, 60, 230});
+    }
+    for (const Loot& loot : game.loot()) if (!loot.diamond()) draw_flat(papers_.glow(), loot.at, 2.2f, 1.8f, loot.value >= 300 ? Color{255, 190, 60, 150} : Color{70, 230, 110, 120});
     for (const Ring& ring : rings_) {  // how far running can be heard
         const float t = ring.age / 0.5f, size = 2 * rules::kHears * t;
         draw_flat(papers_.ring(), ring.at, size, size, Fade(ring.color, 0.75f * (1 - t)));
@@ -307,6 +370,7 @@ void View::draw_room(const Game& game) {
 void View::draw_scene(const Game& game) {
     stage_.clear();
     add_garden();
+    add_street(game);
     add_exhibits(game);
     add_hideout(game);
     add_loot(game);
@@ -325,7 +389,7 @@ void View::draw_scene(const Game& game) {
     rlDisableBackfaceCulling();  // paper has two sides
     // The room once more, but only how far away it is: walls hide who's behind them
     rlColorMask(false, false, false, false);
-    room_.draw(time_);
+    room_.draw(time_, alarm_ >= 0);
     rlColorMask(true, true, true, true);
     for (const Paper& paper : stage_) draw_paper(paper);
     rlDrawRenderBatchActive();
@@ -346,7 +410,7 @@ void View::burst(Vec at, int count, float speed, std::string_view symbols, Color
 }
 
 void View::pop(const std::string& text, Vec at, Color color) {
-    const Vector2 pixel = to_pixels(at, 2.2f);
+    const Vector2 pixel = to_pixels(at, 3);
     if (pops_.size() < 12) pops_.push_back({text, pixel.x, pixel.y, 0, color});
 }
 
@@ -356,9 +420,8 @@ void View::step(Walker& walker, Vec at, float dt) {
     const float distance = length(moved);
     if (distance > 1) return;  // caught: that wasn't a step
     walker.walked += distance;
-    if (std::abs(moved.x) > 0.3f * distance && distance > 0.001f) {
-        walker.side += ((moved.x > 0 ? 1.0f : -1.0f) - walker.side) * std::min(1.0f, 12 * dt);
-    }
+    if (std::abs(moved.x) > 0.3f * distance && distance > 0.001f) walker.wants = moved.x > 0 ? 1.0f : -1.0f;
+    walker.side += (walker.wants - walker.side) * std::min(1.0f, 12 * dt);  // always finishes the turn
 }
 
 void View::update(const Game& game, const std::vector<Happening>& happenings, float dt) {
@@ -380,6 +443,16 @@ void View::update(const Game& game, const std::vector<Happening>& happenings, fl
         if (const auto* e = std::get_if<Noise>(&happening)) rings_.push_back({e->at, 0, color_of(e->id)});
         if (const auto* e = std::get_if<Heard>(&happening)) pop("huh?", e->guard, kSuspicious);
         if (const auto* e = std::get_if<Spotted>(&happening)) pop("HEY!", e->guard, kAlarm);
+        if (const auto* e = std::get_if<Bumped>(&happening)) {
+            burst(e->at, e->value > 0 ? 24 : 8, 210, "$*+!", color_of(e->by));
+            pop(e->value > 0 ? "BONK! -" + dollars(e->value) : "BONK!", e->at, color_of(e->by));
+            shake_ = std::max(shake_, 0.12f);
+        }
+        if (std::holds_alternative<AlarmStarted>(happening)) alarm_ = 0;
+        if (const auto* e = std::get_if<DiamondAppeared>(&happening)) {
+            diamond_ = 0;
+            burst(e->at, 60, 330, "*+<>.", {120, 235, 255, 255});
+        }
         if (const auto* e = std::get_if<Caught>(&happening)) {
             burst(e->at, 45, 300, "*x$#!", kAlarm);
             pop("CAUGHT!", e->at, kAlarm);
@@ -387,12 +460,23 @@ void View::update(const Game& game, const std::vector<Happening>& happenings, fl
         }
     }
 
+    diamond_ += dt;
+    if (alarm_ >= 0) alarm_ += dt;
+    next_car_ -= dt;
+    if (next_car_ < 0 && alarm_ < 0) {
+        const float way = rnd(0, 1) < 0.5f ? 1.0f : -1.0f;
+        cars_.push_back({way > 0 ? -5.0f : 37.0f, way, static_cast<int>(rnd(0, Papers::kCars - 0.01f))});
+        next_car_ = rnd(3, 8);
+    }
+    for (Car& car : cars_) car.x += car.way * 7.5f * dt;
+    std::erase_if(cars_, [](const Car& car) { return car.x < -6 || car.x > 38; });
+
     for (const auto& [id, thief] : game.thieves()) step(thieves_[id], thief.at, dt);
     for (std::size_t i = 0; i < guards_.size(); ++i) {
         step(guards_[i], game.guards()[i].at, dt);
         // Guards look where their light goes, also when they stand still
         const float look = std::cos(game.guards()[i].angle);
-        if (std::abs(look) > 0.2f) guards_[i].side += ((look > 0 ? 1.0f : -1.0f) - guards_[i].side) * std::min(1.0f, 12 * dt);
+        if (std::abs(look) > 0.2f) guards_[i].wants = look > 0 ? 1.0f : -1.0f;
     }
     if (game.phase() == Phase::Winner && game.winner() && rnd(0, 1) < dt * 5) {
         burst({rnd(3, 29), rnd(2, 13)}, 45, 320, "$$*+", neon(static_cast<int>(rnd(0, 7.99f))));
@@ -419,7 +503,7 @@ void View::draw_labels(const Game& game) {
         screen_.turned(text, x, y, 0, size, color);
     };
     for (const auto& [id, thief] : game.thieves()) {
-        const Vector2 head = to_pixels(thief.at, 2.4f), foot = to_pixels(thief.at + Vec{0, 0.32f});
+        const Vector2 head = to_pixels(thief.at, kPlayerSize * (thief.has_diamond() ? 4.7f : 3.3f)), foot = to_pixels(thief.at + Vec{0, 0.32f});
         if (thief.weight() > 0) label(dollars(thief.carried()), head.x, head.y - 9, 19, kGold);
         if (game.museum().at(thief.at) != Tile::Hideout) label(to_utf8(thief.look.name), foot.x, foot.y + 4, 13, mix(neon(thief.look.color), WHITE, 0.3f));
         if (thief.stunned > 0) label("@ * @", head.x, head.y, 18, kGold);
@@ -453,7 +537,7 @@ void View::draw_top(const Game& game) {
     }
     if (game.phase() != Phase::Playing) return;
     const int left = static_cast<int>(std::ceil(game.time_left()));
-    const bool hurry = left <= 10;
+    const bool hurry = left <= static_cast<int>(rules::kAlarm);
     const std::string seconds = std::to_string(left % 60);
     screen_.centered(std::to_string(left / 60) + ":" + (seconds.size() < 2 ? "0" : "") + seconds, 12,
                      hurry ? 52 + 8 * std::fmod(game.time_left(), 1.0f) : 52, hurry ? kAlarm : kGold);
@@ -472,6 +556,8 @@ void View::draw_round_text(const Game& game) {
         }
         case Phase::Playing:
             if (t < 1) screen_.centered("GO STEAL!", 270, 150, Fade(kMint, 1 - t));
+            if (diamond_ < 1.8f) screen_.centered("THE DIAMOND!", 290, 110, Fade({140, 240, 255, 255}, 1.8f - diamond_));
+            if (alarm_ >= 0 && alarm_ < 1.8f && std::fmod(alarm_, 0.4f) < 0.28f) screen_.centered("ALARM! GET OUT!", 290, 110, kAlarm);
             break;
         case Phase::Winner:
         case Phase::Over:
@@ -492,6 +578,12 @@ void View::draw(const Game& game) {
     draw_scene(game);
     screen_.begin();
     DrawTexturePro(scene_.texture, {0, 0, kWidth * kSharper, -kHeight * kSharper}, {0, 0, kWidth, kHeight}, {0, 0}, 0, WHITE);
+    for (int i = 0; i < 26; ++i) {  // fireflies in the garden
+        const float a = hash2(i, 41), b = hash2(i, 42), blink = std::sin(time_ * (1 + a) + 9 * b);
+        const Vec at = {-3 + 38 * a + 0.7f * std::sin(time_ * 0.5f + 7 * b), -2.6f + 2.4f * b + 0.3f * std::sin(time_ * 0.8f + 5 * a)};
+        const Vector2 pixel = to_pixels(at, 0.9f);
+        if (blink > 0) screen_.turned("*", pixel.x, pixel.y, 0, 13, Fade({215, 255, 130, 255}, blink));
+    }
     draw_labels(game);
     for (const Particle& p : particles_) {
         const char text[2] = {p.symbol, 0};

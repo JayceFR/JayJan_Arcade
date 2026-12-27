@@ -140,6 +140,7 @@ void stealing() {
         game.stick(1, way.x / length(way), way.y / length(way));
         game.update(kDt);
         const float speed = length(game.thieves().at(1).at - before) / kDt;
+        if (speed > 20) continue;  // caught just now, and back home
         slower += speed < rules::kRun * (1 - rules::kSlowerPerWeight * static_cast<float>(weight)) + 0.05f;
         if (!go(game, 1, Museum::kHideout, 1, 25)) continue;
         ++trips;
@@ -236,6 +237,91 @@ void rounds() {
     check(restocked, "the round ends when everybody left");
 }
 
+int money(const Game& game) {  // everything there is: on the floor and in the sacks
+    int sum = 0;
+    for (const Loot& loot : game.loot()) sum += loot.value;
+    for (const auto& [id, thief] : game.thieves()) sum += thief.carried();
+    return sum;
+}
+
+void bumping() {
+    std::cout << "\nBumping\n";
+    int bumps = 0, right = 0, tiptoe_bumps = 0;
+    for (unsigned seed = 0; seed < 60; ++seed) {
+        for (const float pull : {1.0f, 0.6f}) {
+            Game game(seats(2), seed);
+            start(game);
+            if (!go(game, 1, game.loot()[1].at, 0.6f, 20)) continue;
+            // The second one goes for the first, who stands still
+            for (float t = 0; t < 20 && game.thieves().at(1).carried() > 0; t += kDt) {
+                const Vec at = game.thieves().at(2).at, way = game.museum().next_step(at, game.thieves().at(1).at, false) - at;
+                const float distance = std::max(0.001f, length(way));
+                game.stick(2, way.x / distance * pull, way.y / distance * pull);
+                const int before = game.thieves().at(1).carried(), all = money(game);
+                const std::size_t pieces = game.thieves().at(1).sack.size();
+                game.update(kDt);
+                bool bumped = false, other = false;
+                int value = 0;
+                for (const Happening& happening : game.take_happenings()) {
+                    if (const auto* e = std::get_if<Bumped>(&happening); e && e->id == 1) bumped = true, value = e->value;
+                    other = other || std::holds_alternative<Caught>(happening) || std::holds_alternative<PickedUp>(happening);
+                }
+                if (other) break;
+                if (!bumped) continue;
+                if (pull < rules::kRunFrom) ++tiptoe_bumps;
+                ++bumps;
+                const Thief& thief = game.thieves().at(1);
+                right += value > 0 && thief.carried() == before - value && thief.sack.size() == pieces - 1 && money(game) >= all;
+                break;
+            }
+        }
+    }
+    std::cout << "        " << bumps << " bumps\n";
+    check(bumps > 10 && right == bumps, "running into a thief knocks out one piece, and no money gets lost");
+    check(tiptoe_bumps == 0, "tiptoeing into them does nothing");
+}
+
+void diamond() {
+    std::cout << "\nDiamond and alarm\n";
+    bool one = true, far = true, later = true;
+    for (unsigned seed = 0; seed < 60; ++seed) {
+        Game game(seats(4), seed);
+        start(game);
+        const auto count = [&] { return std::count_if(game.loot().begin(), game.loot().end(), [](const Loot& loot) { return loot.diamond(); }); };
+        while (game.phase_time() < rules::kDiamondAfter - 0.1f) game.update(kDt);
+        later = later && count() == 0;
+        while (game.phase_time() < rules::kDiamondAfter + 5) game.update(kDt);
+        one = one && count() == 1;
+        for (const Loot& loot : game.loot()) far = far && (!loot.diamond() || length(loot.at - Museum::kHideout) > 7);
+    }
+    check(one && later && far, "one diamond appears after a while, far from the hideout");
+
+    // Row 8 is free from wall to wall on every map
+    const Game game(seats(1), 1);
+    Guard guard;
+    guard.at = {4, 8.5f};
+    Thief thief;
+    thief.at = {4 + rules::kLightLength + 2, 8.5f};
+    const bool plain = game.sees(guard, thief);
+    thief.sack.push_back({{}, rules::kDiamond, rules::kDiamondWeight});
+    const bool shining = game.sees(guard, thief);
+    guard.angle = 3.14f;
+    check(!plain && shining && !game.sees(guard, thief), "guards see the diamond from further away, but not behind them");
+
+    Game round(seats(1), 2);
+    start(round);
+    int alarms = 0;
+    float at = 0;
+    while (round.phase() == Phase::Playing) {
+        round.update(kDt);
+        for (const Happening& happening : round.take_happenings()) {
+            if (std::holds_alternative<AlarmStarted>(happening)) ++alarms, at = round.time_left();
+        }
+    }
+    check(alarms == 1 && std::abs(at - rules::kAlarm) < 0.05f, "the alarm goes off once, 20 seconds before the end");
+    check(rules::kChase * rules::kAlarmChase < rules::kRun, "an empty thief can always outrun a guard");
+}
+
 }  // namespace
 
 int main() {
@@ -243,6 +329,8 @@ int main() {
     walls();
     stealing();
     guards();
+    bumping();
+    diamond();
     rounds();
     std::cout << (all_ok ? "\nAll good.\n" : "\nSomething is broken: see FAIL above.\n");
     return all_ok ? 0 : 1;

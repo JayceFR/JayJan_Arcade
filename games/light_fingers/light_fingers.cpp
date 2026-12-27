@@ -1,7 +1,7 @@
 // LIGHT FINGERS: thieves in a museum at night. The richest one wins when the time is up.
 //
 // One stick: pull it a little to tiptoe, all the way to run. Running is heard, and guards see
-// whoever is in their light. Loot only counts once it's in the hideout.
+// whoever is in their light. Running into a thief makes them drop something. Loot only counts once it's in the hideout.
 //
 // Keyboard test player: hold the left mouse button to run to the mouse, the right one to tiptoe.
 //
@@ -76,7 +76,7 @@ private:
     void update_music(float left_before) {
         const float left = game_.time_left();
         const bool chase = std::any_of(game_.guards().begin(), game_.guards().end(), [](const Guard& guard) { return guard.mood == Mood::Chase; });
-        audio::set_speed(chase ? 1.3f : left < 10 ? 1.15f : 1);
+        audio::set_speed(chase ? 1.3f : game_.alarm() ? 1.2f : 1);
         if (left < 10 && std::ceil(left_before) != std::ceil(left)) audio::play(audio::Sound::Tick);
     }
 
@@ -104,7 +104,10 @@ private:
             [&](const PhaseChanged& e) { phase_changed(e.phase); },
             [&](const PickedUp& e) {
                 server_.vibrate(e.id, 40);
-                if (const auto it = game_.thieves().find(e.id); it != game_.thieves().end()) {
+                if (e.value >= rules::kDiamond) {
+                    server_.vibrate(e.id, 400);
+                    server_.send_status(e.id, "THE DIAMOND! Guards see it from far away!");
+                } else if (const auto it = game_.thieves().find(e.id); it != game_.thieves().end()) {
                     server_.send_status(e.id, "Carrying $" + std::to_string(it->second.carried()) + ". More, or to the hideout?");
                 }
             },
@@ -120,6 +123,22 @@ private:
             [&](const Caught& e) {
                 server_.vibrate(e.id, 700);
                 server_.send_status(e.id, e.value > 0 ? "CAUGHT! You lost $" + std::to_string(e.value) : "CAUGHT!");
+            },
+            [&](const Bumped& e) {
+                server_.vibrate(e.id, 200);
+                if (e.value > 0) {
+                    server_.send_status(e.id, "Bumped! $" + std::to_string(e.value) + " fell out!");
+                    server_.send_status(e.by, "Got them! Grab the $" + std::to_string(e.value) + "!");
+                }
+            },
+            [&](const DiamondAppeared&) {
+                for (const auto& [id, thief] : game_.thieves()) server_.send_status(id, "THE DIAMOND is out! $" + std::to_string(rules::kDiamond));
+            },
+            [&](const AlarmStarted&) {
+                for (const auto& [id, thief] : game_.thieves()) {
+                    server_.vibrate(id, 500);
+                    server_.send_status(id, "ALARM! 20 seconds, get home!");
+                }
             },
             [](const auto&) {},
         }, happening);
@@ -137,11 +156,14 @@ private:
                 }
                 if (e.phase == Phase::Winner) audio::play(game_.winner() ? Song::Winner : Song::None);
             },
-            [](const PickedUp&) { audio::play(Sound::Coin); },
+            [](const PickedUp& e) { audio::play(e.value >= rules::kDiamond ? Sound::Sparkle : Sound::Coin); },
             [](const Banked&) { audio::play(Sound::CashIn); },
             [](const Heard&) { audio::play(Sound::Huh); },
             [](const Spotted&) { audio::play(Sound::Hey); },
             [](const Caught&) { audio::play(Sound::Caught); },
+            [](const Bumped&) { audio::play(Sound::Bump); },
+            [](const AlarmStarted&) { audio::play(Sound::Siren); },
+            [](const DiamondAppeared&) { audio::play(Sound::Sparkle); },
             [](const auto&) {},
         }, happening);
     }

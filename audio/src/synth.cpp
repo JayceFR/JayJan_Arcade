@@ -230,6 +230,18 @@ void Synth::play(Sound sound) {
             add({Square, 392, 415, 0.09f, 0.24f, 0.7f, 0});
             add({Square, 784, 740, 0.28f, 0.26f, 0, 0.09f});
             break;
+        case Sound::Sparkle:  // up a chord, very high
+            for (int i = 0; i < 5; ++i) {
+                constexpr float notes[] = {1047, 1319, 1568, 2093, 2637};
+                add({Triangle, notes[i], notes[i], 0.3f, 0.24f, 0, 0.06f * static_cast<float>(i)});
+            }
+            break;
+        case Sound::Siren:
+            for (int i = 0; i < 3; ++i) {
+                add({Square, 660, 660, 0.25f, 0.15f, 0.8f, 0.5f * static_cast<float>(i)});
+                add({Square, 495, 495, 0.25f, 0.15f, 0.8f, 0.5f * static_cast<float>(i) + 0.25f});
+            }
+            break;
         case Sound::Count: break;
     }
 }
