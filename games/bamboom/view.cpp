@@ -17,8 +17,8 @@ constexpr float kBall = 27;           // a panda's radius in pixels
 // Every sprite stands on its tile, with room above it. The tile's middle is here:
 constexpr int kSpriteW = 64, kSpriteH = 96, kVariants = 6;
 constexpr float kFootX = 32, kFootY = 70;
-constexpr int kMushrooms = 0, kTrees = kVariants, kLowTrees = 2 * kVariants, kBamboo = 3 * kVariants;
-constexpr int kSprites = 4 * kVariants;
+constexpr int kMushrooms = 0, kTrees = kVariants, kLowTrees = 2 * kVariants, kBamboo = 3 * kVariants, kStones = 4 * kVariants;
+constexpr int kSprites = 5 * kVariants;
 
 constexpr Color kFire = {255, 90, 50, 255};
 constexpr Color kLeaf = {110, 235, 90, 255};
@@ -121,11 +121,34 @@ void View::paint_sprites() {
     for (int i = 0; i < kVariants; ++i) {
         const auto left = [i](int kind) { return static_cast<float>((kind + i) * kSpriteW); };
         paint_mushroom(left(kMushrooms), i);
+        paint_stone(left(kStones), i);
         paint_tree(left(kTrees), 15, i + 20);
         paint_tree(left(kLowTrees), 2, i + 40);
         paint_bamboo(left(kBamboo), i);
     }
     EndTextureMode();
+}
+
+// A block of stone, seen a little from the front: a light top with moss, a darker front.
+void View::paint_stone(float left, int seed) {
+    constexpr float height = 17, half = kTile / 2;
+    const float x0 = left + kFootX - half, top = kFootY - half - height;
+    constexpr Color dark = {20, 16, 36, 255}, stone = {205, 195, 245, 255};
+    DrawRectangleRec({x0 - 1, top, kTile + 2, kTile}, mix(dark, stone, 0.45f));
+    DrawRectangleRec({x0 - 1, top + kTile, kTile + 2, height}, mix(dark, stone, 0.12f));
+    constexpr float w = 7.5f, h = 7.75f;
+    for (int row = 0; row < 8; ++row) {
+        for (int column = 0; column < 6; ++column) {
+            const float random = hash2(column + seed * 31, row + seed * 17);
+            const Vector2 at = {x0 + static_cast<float>(column) * w, top + static_cast<float>(row) * h - 1};
+            if (row < 6) {
+                const bool moss = hash2(column / 2 + seed * 13, row / 2 + seed) > 0.72f;
+                DrawTextCodepoint(screen_.font(), moss ? '"' : pick("@&%#", random), at, 12, moss ? Color{120, 225, 110, 255} : mix(stone, WHITE, 0.4f * random));
+            } else {
+                DrawTextCodepoint(screen_.font(), pick("#%=H", random), at, 12, mix(dark, stone, 0.35f + 0.2f * random));
+            }
+        }
+    }
 }
 
 // A round red cap with white dots, on a short stem.
@@ -204,6 +227,7 @@ void View::draw_tile(const Game& game, int x, int y) {
     if (tile == Tile::Grass) return;
     int kind = kMushrooms;
     if (tile == Tile::Bamboo) kind = kBamboo;
+    else if (tile == Tile::Wall) kind = kStones;
     else if (y == Arena::kHeight - 1) kind = kLowTrees;  // or they'd hide pandas behind them
     else if (x == 0 || y == 0 || x == Arena::kWidth - 1) kind = kTrees;
     const Vector2 middle = to_pixels({static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f});
@@ -212,7 +236,8 @@ void View::draw_tile(const Game& game, int x, int y) {
     // The wind: everything leans a little, the top the furthest. Drawn in slices.
     // Bamboo that has just come back shoots up out of the ground.
     float wind = 0, grown = 1;
-    if (kind != kMushrooms) wind = std::sin(time_ * 1.6f + middle.x * 0.01f + middle.y * 0.013f) * (kind == kBamboo ? 4.0f : 2.0f);
+    const bool stiff = kind == kMushrooms || kind == kStones;
+    if (!stiff) wind = std::sin(time_ * 1.6f + middle.x * 0.01f + middle.y * 0.013f) * (kind == kBamboo ? 4.0f : 2.0f);
     if (const auto it = grown_.find(y * Arena::kWidth + x); kind == kBamboo && it != grown_.end()) {
         const float t = std::min(1.0f, (time_ - it->second) / 0.45f);
         grown = t * (1 + 0.6f * (1 - t));  // a little too high, then back
@@ -225,7 +250,7 @@ void View::draw_tile(const Game& game, int x, int y) {
         wide = 1 + spring;
         grown = 1 - spring;
     }
-    const int slices = kind == kMushrooms ? 1 : 6;
+    const int slices = stiff ? 1 : 6;
     const float slice = static_cast<float>(kSpriteH) / static_cast<float>(slices), bottom = middle.y + (kSpriteH - kFootY);
     for (int i = 0; i < slices; ++i) {
         const float from = static_cast<float>(i) * slice, up = 1 - static_cast<float>(i) / 6;
@@ -370,7 +395,10 @@ void View::update(const Game& game, const std::vector<Happening>& happenings, fl
             burst(game.pandas().at(e->id).at, 30, 220, "*!@", kGold, kFire);
         }
         if (const auto* e = std::get_if<Bumped>(&happening)) burst(e->at, 10, 170, "+x*", WHITE, kGold);
-        if (const auto* e = std::get_if<Bounced>(&happening)) burst(e->at, 12, 150, "',*", WHITE, {255, 150, 205, 255});
+        if (const auto* e = std::get_if<Bounced>(&happening)) {
+            const Color color = e->stone ? Color{205, 195, 245, 255} : Color{255, 150, 205, 255};
+            burst(e->at, e->scrape ? 6 : 12, e->scrape ? 90.0f : 150.0f, e->stone ? ".:'*" : "',*", WHITE, color);
+        }
         if (const auto* e = std::get_if<Boinged>(&happening)) {
             burst(e->at, 16, 260, "o*+", WHITE, {255, 95, 70, 255});
             boinged_[static_cast<int>(e->mushroom.y) * Arena::kWidth + static_cast<int>(e->mushroom.x)] = time_;

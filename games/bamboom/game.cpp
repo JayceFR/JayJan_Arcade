@@ -207,7 +207,7 @@ void Game::grow_bamboo(float dt) {
     });
 }
 
-std::optional<Arena::Contact> Game::bounce(const Arena& arena, Vec& at, Vec& way) {
+std::optional<Game::Hit> Game::bounce(const Arena& arena, Vec& at, Vec& way, float& pace) {
     auto contact = arena.touch(at, rules::kRadius);
     if (!contact) return std::nullopt;
     if (dot(way, contact->normal) < 0 && !arena.touch(at - way * kPathStep, rules::kRadius)) {
@@ -223,28 +223,34 @@ std::optional<Arena::Contact> Game::bounce(const Arena& arena, Vec& at, Vec& way
     } else {
         at = at + contact->normal * contact->depth;
     }
-    const float into = -dot(way, contact->normal);
-    if (into > 0) way = normal(way + contact->normal * (2 * into));
-    return contact;
-}
+    const Hit hit = {*contact, arena.at(contact->x, contact->y), std::max(0.0f, -dot(way, contact->normal))};
+    if (hit.into <= 0) return hit;
 
-float Game::rebound(const Arena& arena, const Arena::Contact& contact) {
-    return arena.at(contact.x, contact.y) == Tile::Mushroom ? rules::kReboundMushroom : rules::kRebound;
+    const Vec along = way + contact->normal * hit.into;  // without the part into the wall
+    if (hit.tile == Tile::Mushroom) {
+        way = normal(along + contact->normal * hit.into);  // mirrored, like light
+        pace = std::min(pace, rules::kReboundMushroom);
+    } else if (hit.into < rules::kScrape) {
+        way = normal(along);
+    } else {
+        const Vec speed = along + contact->normal * (hit.into * rules::kWallBounce);
+        pace *= length(speed);
+        way = normal(speed);
+    }
+    return hit;
 }
 
 void Game::hit_obstacles(Panda& panda) {
     for (int i = 0; i < 4; ++i) {  // in a corner it touches more than one thing
-        const Vec before = panda.way;
         Vec still;  // pushed while it's at rest: no direction
-        const auto contact = bounce(arena_, panda.at, panda.rolling ? panda.way : still);
-        if (!contact) return;
-        if (!panda.rolling || dot(before, contact->normal) >= 0) continue;
-        panda.pace = std::min(panda.pace, rebound(arena_, *contact));
-        const Vec edge = panda.at - contact->normal * rules::kRadius;
-        if (arena_.at(contact->x, contact->y) == Tile::Mushroom) {
-            happenings_.push_back(Boinged{edge, {static_cast<float>(contact->x) + 0.5f, static_cast<float>(contact->y) + 0.5f}});
+        const auto hit = bounce(arena_, panda.at, panda.rolling ? panda.way : still, panda.pace);
+        if (!hit) return;
+        if (hit->into < 0.02f) continue;  // only sliding along
+        const Vec edge = panda.at - hit->contact.normal * rules::kRadius;
+        if (hit->tile == Tile::Mushroom) {
+            happenings_.push_back(Boinged{edge, {static_cast<float>(hit->contact.x) + 0.5f, static_cast<float>(hit->contact.y) + 0.5f}});
         } else {
-            happenings_.push_back(Bounced{edge});
+            happenings_.push_back(Bounced{edge, hit->tile == Tile::Wall, hit->into < rules::kScrape});
         }
     }
 }
@@ -263,7 +269,7 @@ std::vector<Vec> Game::path(net::PlayerId id) const {
             if (squared <= 0) break;
             pace = std::sqrt(squared);
         }
-        if (const auto contact = bounce(arena_, at, way)) pace = std::min(pace, rebound(arena_, *contact));
+        bounce(arena_, at, way, pace);
         points.push_back(at);
     }
     return points;

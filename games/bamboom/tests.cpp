@@ -52,6 +52,7 @@ int count(const std::vector<Happening>& all) {
 void maps() {
     std::cout << "Maps\n";
     bool connected = true, spawns_free = true;
+    int with_walls = 0, with_mushrooms = 0;
     for (unsigned seed = 0; seed < 500; ++seed) {
         std::mt19937 rng(seed);
         const Arena arena(rng);
@@ -61,7 +62,7 @@ void maps() {
         std::vector<bool> seen(static_cast<std::size_t>(Arena::kWidth * Arena::kHeight));
         auto blocked = [&](int tile) {
             const Tile kind = arena.at(tile % Arena::kWidth, tile / Arena::kWidth);
-            return kind == Tile::Tree || kind == Tile::Mushroom;
+            return kind != Tile::Grass && kind != Tile::Bamboo;
         };
         while (blocked(todo[0])) ++todo[0];
         seen[static_cast<std::size_t>(todo[0])] = true;
@@ -80,7 +81,18 @@ void maps() {
             for (int x = 0; x < Arena::kWidth; ++x) wanted += !blocked(y * Arena::kWidth + x);
         }
         connected = connected && reached == wanted;
+        int walls = 0, mushrooms = 0;
+        for (int y = 0; y < Arena::kHeight; ++y) {
+            for (int x = 0; x < Arena::kWidth; ++x) {
+                walls += arena.at(x, y) == Tile::Wall;
+                mushrooms += arena.at(x, y) == Tile::Mushroom;
+            }
+        }
+        with_walls += walls > 0;
+        with_mushrooms += mushrooms > 0;
     }
+    std::cout << "        of 500 maps, " << with_walls << " have walls and " << with_mushrooms << " have mushrooms\n";
+    check(with_walls == 500 && with_mushrooms == 500, "every map has walls and mushrooms");
     check(connected, "every place can be reached, on 500 maps");
     check(spawns_free, "nobody starts inside something");
 }
@@ -102,6 +114,33 @@ void rolling() {
     game.update(kDt);
     flick(game, 1, {1, 0});
     check(game.pandas().at(1).way.x == 1, "a flick while rolling turns at once");
+}
+
+// Against the straight row of trees at the top, from straight on to nearly along it.
+void physics() {
+    std::mt19937 rng(1);
+    const Arena arena(rng);
+    auto rolls_on = [](float pace) { return pace * pace * rules::kSpeed / (2 * rules::kSlowing); };  // tiles until it stops
+    bool keeps_along = true, slides = true;
+    float straight = 0;
+    for (int degrees = 5; degrees <= 90; degrees += 5) {
+        const float angle = static_cast<float>(degrees) * 3.14159f / 180;
+        Vec at{14, 1 + rules::kRadius - 0.02f}, way{std::cos(angle), -std::sin(angle)};
+        const Vec before = way;
+        float pace = 1;
+        const auto hit = Game::bounce(arena, at, way, pace);
+        if (!hit) {
+            keeps_along = false;
+            continue;
+        }
+        if (degrees < 30) slides = slides && pace == 1 && way.x > 0.999f;
+        if (degrees > 30) keeps_along = keeps_along && std::abs(way.x * pace - before.x) < 0.001f && way.y * pace > 0 && way.y * pace < -before.y * 0.5f;
+        if (degrees == 90) straight = rolls_on(pace);
+    }
+    std::cout << "        straight into a wall: " << straight << " tiles back, off a mushroom: " << rolls_on(rules::kReboundMushroom) << "\n";
+    check(slides, "scraping a wall slides along it at full speed");
+    check(keeps_along, "otherwise the speed along the wall stays, and little of the rest comes back");
+    check(straight > 0.5f && straight < rolls_on(rules::kReboundMushroom) / 2, "straight on it rebounds a little, much less than off a mushroom");
 }
 
 // One panda alone, one flick: full speed, a collision, back a little, and it stops.
@@ -130,13 +169,14 @@ void rebounding() {
             if (count<BambooEaten>(all) > 0) boost = boost && panda.boost > 0;
             special = special || panda.boost > 0 || game.holds_bomb(1);
             const bool hits = count<Bounced>(all) + count<Boinged>(all) > 0;
-            if (!special && !hits && !hit) full_speed = full_speed && std::abs(speed - 1) < 0.02f;
-            if (!special && !hits && hit) {
-                slows = slows && speed < last + 0.001f && speed < rules::kReboundMushroom;
-                last = speed;
+            if (hits) last = 100;
+            if (!special && !hits && panda.rolling) {
+                if (panda.pace == 1) full_speed = full_speed && std::abs(speed - 1) < 0.02f;
+                else slows = slows && speed < last + 0.001f;
+                if (panda.pace < 1) last = speed;
             }
             if (hit) back += moved;
-            hit = hit || hits;
+            hit = hit || panda.pace < 1;
         }
         stops = stops && hit && !game.pandas().at(1).rolling;
         if (!special) {
@@ -152,7 +192,7 @@ void rebounding() {
     }
     std::cout << "        rolls back " << shortest << " to " << longest << " tiles; the ring was off by " << worst << " tiles at most, "
               << compared << " flicks\n";
-    check(full_speed, "full speed until it hits something");
+    check(full_speed, "full speed until a real collision, also while sliding");
     check(slows, "then slower and slower");
     check(stops, "until it stops");
     check(compared > 50 && worst < 0.5f, "exactly where the aiming ring was");
@@ -259,6 +299,7 @@ void leaving() {
 int main() {
     maps();
     rolling();
+    physics();
     rebounding();
     rounds();
     leaving();

@@ -21,11 +21,14 @@ inline constexpr float kRadius = 0.6f;       // of a panda, in tiles
 inline constexpr float kSpeed = 9;           // tiles per second
 inline constexpr float kHolderSpeed = 1.13f; // times faster, or running away is too easy
 
-// After any collision a panda rolls back slower and slower, and stops: 2 to 3 tiles away.
-// Only a new flick gets it going again, at full speed.
-inline constexpr float kRebound = 0.65f;     // speed right after it, times kSpeed
-inline constexpr float kReboundMushroom = 0.8f, kReboundPanda = 0.8f;
-inline constexpr float kSlowing = 0.75f;     // how much of that is lost per second
+// Walls and trees obey physics: the speed along the wall stays, of the speed into it only a
+// bit comes back. Straight on that's a small rebound, at an angle it goes on along the wall.
+inline constexpr float kWallBounce = 0.45f;  // of the speed into the wall
+inline constexpr float kScrape = 0.5f;       // flatter than 30 degrees: slides along at full speed
+// After a real collision a panda gets slower and slower, and stops. Only a new flick gets it
+// going again, at full speed. Off a mushroom or a panda it rolls back with this speed:
+inline constexpr float kReboundMushroom = 0.8f, kReboundPanda = 0.8f;  // times kSpeed
+inline constexpr float kSlowing = 0.75f;     // lost per second, times kSpeed
 
 inline constexpr float kFuseLong = 15, kFuseShort = 8;  // seconds: with 6 or more pandas, with 2
 inline constexpr int kTwoBombs = 6;          // from this many pandas on there are two bombs
@@ -72,7 +75,7 @@ struct BombGiven { net::PlayerId id; };                       // fell from the s
 struct BombPassed { net::PlayerId from, to; Vec at; };
 struct Blasted { net::PlayerId id; Vec at; };
 struct Bumped { Vec at; };                                    // two pandas
-struct Bounced { Vec at; };                                   // off the trees
+struct Bounced { Vec at; bool stone, scrape; };               // off a wall, or the trees
 struct Boinged { Vec at; Vec mushroom; };
 struct BambooEaten { net::PlayerId id; Vec at; };
 struct BambooBlasted { Vec at; };
@@ -106,6 +109,14 @@ public:
     std::vector<Vec> path(net::PlayerId id) const;
     std::optional<net::PlayerId> winner() const { return winner_; }
 
+    // If it touches something: out of it, and the new way and speed if it was moving in.
+    struct Hit {
+        Arena::Contact contact;
+        Tile tile;
+        float into;  // 1 = straight on, 0 = only touching
+    };
+    static std::optional<Hit> bounce(const Arena& arena, Vec& at, Vec& way, float& pace);
+
 private:
     void enter(Phase phase);
     void check_winner();
@@ -114,9 +125,6 @@ private:
     void blow_up();
     void move(net::PlayerId id, Panda& panda, float dt);
     void move_ghost(Panda& ghost, float dt);
-    // Out of a tree or mushroom, and if it was going in, mirrored like light.
-    static std::optional<Arena::Contact> bounce(const Arena& arena, Vec& at, Vec& way);
-    static float rebound(const Arena& arena, const Arena::Contact& contact);
     void hit_obstacles(Panda& panda);
     void cut_bamboo(Vec at);  // it grows back later
     void grow_bamboo(float dt);

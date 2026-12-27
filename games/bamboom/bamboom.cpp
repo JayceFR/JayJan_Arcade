@@ -141,7 +141,7 @@ private:
                 audio::play(Sound::Died);
             },
             [](const Bumped&) { audio::play(Sound::Bump); },
-            [](const Bounced&) { audio::play(Sound::Thud); },
+            [](const Bounced& e) { audio::play(e.scrape ? Sound::Scrape : Sound::Thud); },
             [](const Boinged&) { audio::play(Sound::Boing); },
             [](const BambooEaten&) { audio::play(Sound::Crunch); },
             [](const BambooBlasted&) {},

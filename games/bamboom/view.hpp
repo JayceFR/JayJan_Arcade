@@ -47,6 +47,7 @@ private:
     void burst(Vec at, int count, float speed, std::string_view symbols, Color inner, Color outer);
     void paint_ground();   // into ground_
     void paint_sprites();  // into sprites_
+    void paint_stone(float left, int seed);
     void paint_mushroom(float left, int seed);
     void paint_tree(float left, float lift, int seed);
     void paint_bamboo(float left, int seed);
