@@ -4,7 +4,8 @@
 // everyone votes for a game, the winning game plays one round, and then it's back to
 // the lobby with one more win for somebody.
 //
-// Laptop keys: F11 fullscreen, M sound on/off, BACKSPACE stops the round, ESC quit.
+// Laptop keys: F11 fullscreen, M sound on/off, BACKSPACE stops the round, SPACE skips the
+// logo, ESC quit.
 // Keyboard test player: K joins, ENTER starts when there are no phones, 1 to 4 vote.
 // (How to play each game with the keyboard: see the .cpp named after the game.)
 //
@@ -36,6 +37,7 @@
 #include "party.hpp"
 #include "red_light/red_light.hpp"
 #include "screen.hpp"
+#include "splash.hpp"
 #include "view.hpp"
 
 namespace arcade {
@@ -51,8 +53,10 @@ public:
           screen_(screen),
           games_(std::move(games)),
           party_(static_cast<int>(games_.size())),
-          view_(screen, games_, "http://" + net::local_ipv4() + ":" + std::to_string(kPort)) {
-        audio::play(audio::Song::Lobby);
+          view_(screen, games_, "http://" + net::local_ipv4() + ":" + std::to_string(kPort)),
+          splash_(screen) {
+        audio::play(audio::Song::None);  // the lobby music starts after the logo
+        splash_.play(Splash::Kind::Intro);
     }
 
     void handle(const net::Event& event) {
@@ -73,6 +77,7 @@ public:
 
     void read_keyboard() {
         if (IsKeyPressed(KEY_M)) audio::toggle_mute();
+        if (IsKeyPressed(KEY_SPACE) && !game_) end_splash();
         if (IsKeyPressed(KEY_BACKSPACE)) party_.finish(std::nullopt);
         if (IsKeyPressed(KEY_K) && !party_.members().contains(kKeyboard)) party_.add(kKeyboard);
         if (IsKeyPressed(KEY_ENTER)) party_.start(kKeyboard);
@@ -89,6 +94,10 @@ public:
             audio::play(audio::Sound::Tick);
         }
         follow_phase();
+        if (splash_.playing()) {
+            splash_.update(dt);
+            if (!splash_.playing()) end_splash();
+        }
         if (!game_) return;
         game_->update(dt);
         if (game_->over()) {
@@ -99,6 +108,7 @@ public:
 
     void draw(float dt) {
         if (game_) game_->draw();
+        else if (splash_.playing()) splash_.draw([&] { view_.draw_inside(party_, dt); });
         else view_.draw(party_, dt);
     }
 
@@ -106,9 +116,18 @@ private:
     // Starts or ends the game and updates the phones when the party moved on.
     void follow_phase() {
         if (party_.phase() == shown_phase_) return;
+        const bool round_over = shown_phase_ == Phase::Playing;
         shown_phase_ = party_.phase();
+        splash_.stop();  // the host was quicker than the logo
         switch (shown_phase_) {
-            case Phase::Lobby: audio::play(audio::Song::Lobby); break;
+            case Phase::Lobby:  // after a round: the logo first, then the music
+                if (round_over) {
+                    audio::play(audio::Song::None);
+                    splash_.play(Splash::Kind::Quick);
+                } else {
+                    audio::play(audio::Song::Lobby);
+                }
+                break;
             case Phase::Voting: audio::play(audio::Song::Voting); break;
             case Phase::Chosen:
                 audio::play(audio::Song::None);
@@ -122,6 +141,12 @@ private:
         }
         game_.reset();
         for (const auto& [id, member] : party_.members()) send_screen(id);
+    }
+
+    // The logo is over or skipped. Phones could join and choose all the time it played.
+    void end_splash() {
+        splash_.stop();
+        if (party_.phase() == Phase::Lobby) audio::play(audio::Song::Lobby);
     }
 
     void join(net::PlayerId id) {
@@ -208,6 +233,7 @@ private:
     std::vector<const GameInfo*> games_;
     Party party_;
     View view_;
+    Splash splash_;
     std::unique_ptr<MiniGame> game_;  // only while playing
     Phase shown_phase_ = Phase::Lobby;
     std::vector<net::PlayerId> waiting_;  // phones that joined while it was full

@@ -14,7 +14,7 @@ inline constexpr int kSampleRate = 44100;  // samples per second
 
 enum class Song { None, Lobby, Voting, RedLight, Crater, Bamboom, LightFingers, Winner, Count };
 enum class Sound {
-    Join, Vote, Tick, Go, Slam,                 // arcade
+    Join, Vote, Tick, Go, Slam, Logo, LogoHit, Whoosh,  // arcade
     GreenLight, Warning, RedLight, Caught,      // Red Light
     Fire, Explosion, Hurt, Died, LavaAlarm,     // Crater
     BombGiven, BombPassed, Bump, Thud, Scrape, Boing, Crunch, Boo,  // Bamboom

@@ -99,7 +99,7 @@ int main(int argc, char** argv) {
     check(std::abs(synth->song(Song::Voting).seconds() - 15) < 0.01f, "the voting song builds up for exactly the 15 seconds of the vote");
     check(synth->song(Song::Winner).seconds() <= 6.01f, "the winner song fits the winner screen");
 
-    const char* sounds[] = {"join", "vote", "tick", "go", "slam", "green_light", "warning", "red_light", "caught",
+    const char* sounds[] = {"join", "vote", "tick", "go", "slam", "logo", "logo_hit", "whoosh", "green_light", "warning", "red_light", "caught",
                             "fire", "explosion", "hurt", "died", "lava_alarm",
                             "bomb_given", "bomb_passed", "bump", "thud", "scrape", "boing", "crunch", "boo",
                             "coin", "cash_in", "huh", "hey", "sparkle", "siren"};

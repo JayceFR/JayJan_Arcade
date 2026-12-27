@@ -16,6 +16,8 @@ public:
     View(Screen& screen, std::vector<const GameInfo*> games, std::string join_url);
 
     void draw(const Party& party, float dt);
+    // The same without starting and showing the picture, for when something is drawn over it.
+    void draw_inside(const Party& party, float dt);
 
 private:
     void draw_lobby(const Party& party);

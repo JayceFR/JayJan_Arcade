@@ -1,8 +1,9 @@
 # The arcade: one program with the lobby, the voting and all the games.
 #   party.cpp  the rules: players, wins, host, votes
 #   view.cpp   the drawing
+#   splash.cpp the JAYJAN ARCADE logo at the start and after every game
 #   main.cpp   connects phones, party and the running game
-add_executable(arcade main.cpp party.cpp view.cpp)
+add_executable(arcade main.cpp party.cpp view.cpp splash.cpp)
 target_link_libraries(arcade PRIVATE red_light crater bamboom light_fingers arcade_common audio arcade_warnings)
 target_compile_definitions(arcade PRIVATE
     ARCADE_WEB_ROOT="${PROJECT_SOURCE_DIR}/web")

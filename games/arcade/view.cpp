@@ -19,8 +19,13 @@ View::View(Screen& screen, std::vector<const GameInfo*> games, std::string join_
     : screen_(screen), games_(std::move(games)), join_url_(std::move(join_url)) {}
 
 void View::draw(const Party& party, float dt) {
-    time_ += dt;
     screen_.begin();
+    draw_inside(party, dt);
+    screen_.end();
+}
+
+void View::draw_inside(const Party& party, float dt) {
+    time_ += dt;
     screen_.sky(time_);
     switch (party.phase()) {
         case Phase::Lobby: draw_lobby(party); break;
@@ -28,7 +33,6 @@ void View::draw(const Party& party, float dt) {
         case Phase::Chosen: draw_chosen(party); break;
         case Phase::Playing: break;  // the game draws itself
     }
-    screen_.end();
 }
 
 // ---- lobby ----------------------------------------------------------------------

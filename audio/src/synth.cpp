@@ -156,6 +156,27 @@ void Synth::play(Sound sound) {
             add({Noise, 3000, 80, 0.7f, 0.5f, 0, 0.5f});
             add({Triangle, 190, 38, 0.7f, 0.7f, 0, 0.5f});
             break;
+        case Sound::Logo:  // the start: a thump and a higher note for each letter of JAYJAN, then ARCADE sweeps in
+            for (int i = 0; i < 6; ++i) {
+                constexpr float notes[] = {262, 330, 392, 523, 659, 784};
+                const float lands = 0.44f + 0.17f * static_cast<float>(i);  // as in splash.hpp
+                add({Square, notes[i], notes[i], 0.14f, 0.14f, 0.2f, lands});
+                add({Triangle, 150, 50, 0.12f, 0.5f, 0, lands});
+            }
+            add({Noise, 400, 7000, 0.45f, 0.2f, 1, 1.42f});
+            break;
+        case Sound::LogoHit:  // and a chord when it's complete
+            for (const float note : {523.0f, 659.0f, 784.0f, 1047.0f}) add({Pulse, note, note, 1.3f, 0.2f, 0, 0});
+            add({Noise, 3000, 80, 0.6f, 0.4f, 0, 0});
+            add({Triangle, 190, 38, 0.6f, 0.6f, 0, 0});
+            break;
+        case Sound::Whoosh:  // the short logo between two rounds: in, thump, two notes
+            add({Noise, 400, 7000, 0.4f, 0.22f, 1, 0});
+            add({Triangle, 170, 45, 0.4f, 0.6f, 0, 0.4f});
+            add({Pulse, 784, 784, 0.12f, 0.2f, 0.3f, 0.42f});
+            add({Pulse, 1047, 1047, 0.4f, 0.2f, 0, 0.52f});
+            add({Noise, 7000, 400, 0.4f, 0.14f, 0, 0.85f});  // and out again
+            break;
 
         case Sound::GreenLight:
             add({Pulse, 523, 523, 0.07f, 0.22f, 0.4f, 0});
