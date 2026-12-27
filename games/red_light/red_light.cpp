@@ -1,7 +1,8 @@
 // Red Light / Green Light.
 //
 // Hold your phone's button to walk, let go to stop. Moving on red sends you back to
-// the start. A warning comes before red, but some warnings are fake. Keyboard test player: hold SPACE.
+// the start. A warning comes before red, but some warnings are
+// fake. After a red nobody may move until it's green, and it can turn red again first. Keyboard test player: hold SPACE.
 //
 // This file is the glue: phones -> Game -> View, and Game -> phones.
 

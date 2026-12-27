@@ -35,6 +35,7 @@ Color light_tint(Light light) {
         case Light::Green: return {20, 200, 140, 255};
         case Light::Warning: return {230, 170, 30, 255};
         case Light::Red: return {230, 30, 50, 255};
+        case Light::Wait: return {190, 60, 170, 255};
     }
     return WHITE;
 }
@@ -159,10 +160,12 @@ void View::update(const Game& game, const std::vector<Happening>& happenings, fl
     }
 
     // The eye sleeps on green, twitches on the warning and opens on red.
+    // While we wait after a red it seems to fall asleep.
     const Light light = shown_light(game);
     float target = 0.0f;
     if (light == Light::Warning) target = 0.12f + 0.1f * std::sin(time_ * 40.0f);
     if (light == Light::Red) target = 1.0f;
+    if (light == Light::Wait) target = 0.4f + 0.12f * std::sin(time_ * 9.0f);
     eye_open_ += (target - eye_open_) * std::min(1.0f, dt * 9.0f);
 
     // Trails and dust
@@ -361,7 +364,7 @@ void View::draw_players(const Game& game) {
 
         Pose pose = player.walking ? Pose::Walk : Pose::Stand;
         if (game.winner() == id) pose = Pose::Cheer;
-        const bool icy = shown_light(game) == Light::Red && !player.walking;
+        const bool icy = (shown_light(game) == Light::Red || shown_light(game) == Light::Wait) && !player.walking;
         draw_character(x, top, player.look, pose, motion.walk_time,
                        icy ? mix(color, Color{200, 230, 255, 255}, 0.45f) : color);
     }
@@ -423,8 +426,11 @@ void View::draw_banner(const Game& game) {
             } else if (game.light() == Light::Warning) {
                 const bool dim = std::sin(time_ * 30) > 0;
                 draw_centered("! WARNING !", y, 40, Fade(light_tint(Light::Warning), dim ? 0.4f : 1));
+            } else if (game.light() == Light::Wait) {
+                const auto dots = static_cast<std::size_t>(game.light_time() * 6) % 4;
+                draw_centered("WAIT FOR IT" + std::string(dots, '.') + std::string(3 - dots, ' '), y, 40, light_tint(Light::Wait));
             } else {
-                draw_centered("RED LIGHT", y, 40, light_tint(Light::Red), 2.5f);
+                draw_centered(game.reds() < 2 ? "RED LIGHT" : game.reds() == 2 ? "RED AGAIN!" : "AND AGAIN!", y, 40, light_tint(Light::Red), 2.5f);
             }
             break;
         case Phase::Winner:

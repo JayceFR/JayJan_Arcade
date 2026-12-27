@@ -71,12 +71,15 @@ void Game::update(float dt) {
 
 void Game::set_light(Light light) {
     was_fake_ = light == Light::Green && light_ == Light::Warning;
+    if (light == Light::Green) reds_ = 0;
+    if (light == Light::Red) ++reds_;
     light_ = light;
     light_t_ = 0;
     switch (light) {  // random lengths, so nobody can count it out
         case Light::Green: light_length_ = random(1.5f, 4.5f); break;
-        case Light::Warning: light_length_ = random(rules::kWarningMin, rules::kWarningMax); break;
-        case Light::Red: light_length_ = random(2.0f, 3.5f); break;
+        case Light::Warning:
+        case Light::Wait: light_length_ = random(rules::kWarningMin, rules::kWarningMax); break;
+        case Light::Red: light_length_ = reds_ == 1 ? random(2.0f, 3.5f) : random(1.0f, 2.5f); break;
     }
     if (light == Light::Green) {
         for (auto& [id, player] : players_) player.frozen = false;
@@ -93,7 +96,8 @@ void Game::update_light(float dt) {
             // Only decided now, so nothing on the screen can give it away early
             set_light(random(0, 1) < rules::kFakeChance ? Light::Green : Light::Red);
             break;
-        case Light::Red: set_light(Light::Green); break;
+        case Light::Red: set_light(Light::Wait); break;
+        case Light::Wait: set_light(random(0, 1) < rules::kRedAgain ? Light::Red : Light::Green); break;
     }
 }
 
@@ -113,8 +117,9 @@ void Game::update_player(net::PlayerId id, Player& player, float dt) {
     player.walking = player.holding && !player.frozen;
     if (!player.walking) return;
 
-    // Red light: moving is fine during the grace period, then it's cheating.
-    if (light_ == Light::Red && light_t_ > rules::kGrace) {
+    // Moving is fine for a moment after the first red. After that it's cheating until green.
+    const bool grace = light_ == Light::Red && reds_ == 1 && light_t_ <= rules::kGrace;
+    if ((light_ == Light::Red || light_ == Light::Wait) && !grace) {
         happenings_.push_back(PlayerCaught{id, player.distance});
         player.walking = false;
         player.frozen = true;  // or holding the button would get them caught again and again

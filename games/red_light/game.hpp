@@ -26,14 +26,17 @@ inline constexpr float kGrace = 0.35f;           // seconds after red before mov
 // A warning comes before every red, but some are fake and go back to green. Its length is
 // random, or players would learn to stop just before red.
 inline constexpr float kFakeChance = 0.35f;
-inline constexpr float kWarningMin = 0.5f, kWarningMax = 1.3f;  // seconds
+// Once it's red, nobody may move until it's green. Every red ends with a "wait for
+// it", and then it's green or red again, and again: a trap for the impatient.
+inline constexpr float kRedAgain = 0.5f;      // after a wait
+inline constexpr float kWarningMin = 0.5f, kWarningMax = 1.3f;  // seconds, also of a wait
 inline constexpr float kReturnSeconds = 0.9f;    // time to fly back to the start
 inline constexpr float kCountdownSeconds = 3.0f;
 inline constexpr float kWinnerSeconds = 6.0f;
 }  // namespace rules
 
 enum class Phase { Countdown, Playing, Winner, Over };
-enum class Light { Green, Warning, Red };
+enum class Light { Green, Warning, Red, Wait };  // walking is allowed on the first two
 
 struct Player {
     Look look;
@@ -84,6 +87,7 @@ public:
     Light light() const { return light_; }
     float light_time() const { return light_t_; }  // seconds since the light changed
     bool was_fake() const { return was_fake_; }    // this green came after a fake warning
+    int reds() const { return reds_; }             // reds since the last green: 2 = red again
     const std::map<net::PlayerId, Player>& players() const { return players_; }
     std::optional<net::PlayerId> winner() const { return winner_; }
 
@@ -104,6 +108,7 @@ private:
     float light_t_ = 0;       // seconds since the light changed
     float light_length_ = 0;  // seconds until it changes again
     bool was_fake_ = false;
+    int reds_ = 0;
     std::optional<net::PlayerId> winner_;
 };
 
