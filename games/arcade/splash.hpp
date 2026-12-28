@@ -25,6 +25,9 @@ public:
     // `behind` draws what comes after the logo (the lobby). At the end a wave of characters
     // runs from the top left corner to the bottom right and uncovers it.
     void draw(const std::function<void()>& behind);
+    // The finished logo, standing still, in any size: for the lobby. `size` is the height of
+    // one of its characters, `time` makes a stripe of light run over it now and then.
+    void draw_still(float middle_x, float top, float size, float time) const;
 
     // Seconds. A wave brings the logo in from the corner, starting at `sweep` and taking
     // `sweep_takes`. It's complete at `slam`, a second wave takes it away from `leave` to `end`.

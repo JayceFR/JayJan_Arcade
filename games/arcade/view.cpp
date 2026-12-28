@@ -16,7 +16,7 @@ std::string wins_text(int wins) { return std::to_string(wins) + (wins == 1 ? " W
 }  // namespace
 
 View::View(Screen& screen, std::vector<const GameInfo*> games, std::string join_url)
-    : screen_(screen), games_(std::move(games)), join_url_(std::move(join_url)) {}
+    : screen_(screen), games_(std::move(games)), join_url_(std::move(join_url)), qr_(qr::encode(join_url_)), logo_(screen) {}
 
 void View::draw(const Party& party, float dt) {
     screen_.begin();
@@ -38,41 +38,133 @@ void View::draw_inside(const Party& party, float dt) {
 // ---- lobby ----------------------------------------------------------------------
 
 void View::draw_lobby(const Party& party) {
-    screen_.centered("J A Y J A N   A R C A D E", 45, 64, kMint);
-    screen_.centered("Join on your phone:  " + join_url_, 145, 34, WHITE);
+    logo_.draw_still(kWidth / 2, 20, 12.5f, time_);
+    draw_join(192, 214);
 
     int most_wins = 1;  // nobody leads with 0
     for (const auto& [id, member] : party.members()) most_wins = std::max(most_wins, member.wins);
+    std::erase_if(joined_, [&](const auto& entry) { return !party.members().contains(entry.first); });
 
-    // Eight places, each with a big version of the character
-    constexpr float slot = 150, line = 32;
-    float x = (kWidth - slot * Party::kMaxPlayers) / 2 + slot / 2;
+    // Eight places in two rows, each with a big version of the character
+    constexpr float left = 372, slot = 218, top = 212, row = 172;
+    std::size_t place = 0;
     for (const auto& [id, member] : party.members()) {
-        const Design& design = kDesigns[static_cast<std::size_t>(member.look.design)];
-        const Hat& hat = kHats[static_cast<std::size_t>(member.look.hat)];
-        const Color color = neon(member.look.color);
-        const bool leads = member.wins == most_wins;
-        screen_.turned(wins_text(member.wins), x, 268, 0, leads ? 30 : 24, leads ? kGold : Fade(WHITE, 0.55f));
-
-        const float top = 325 + 5 * std::sin(time_ * 3 + x);  // everyone bobs a little
-        screen_.turned(hat.art.empty() ? design.top : hat.art, x, top, 0, 34, color);
-        screen_.turned(design.face, x, top + line, 0, 34, mix(color, WHITE, 0.6f));
-        screen_.turned(design.torso, x, top + line * 2, 0, 34, color);
-        screen_.turned(U" / \\ ", x, top + line * 3, 0, 34, color);
-        screen_.turned(member.look.name, x, 470, 0, 22, color);
-        if (party.host() == id) screen_.turned("HOST", x, 496, 0, 18, kGold);
-        x += slot;
+        joined_.try_emplace(id, time_);
+        draw_member(party, id, member, left + slot * (static_cast<float>(place % 4) + 0.5f), top + row * static_cast<float>(place / 4), member.wins == most_wins);
+        ++place;
     }
-    for (std::size_t i = party.members().size(); i < Party::kMaxPlayers; ++i) {
-        screen_.turned("+", x, 375, 0, 40, Fade(WHITE, 0.15f));
-        x += slot;
+    for (std::size_t i = place; i < Party::kMaxPlayers; ++i) {  // free places: the outline of somebody
+        const float x = left + slot * (static_cast<float>(i % 4) + 0.5f), y = top + row * static_cast<float>(i / 4) + 42;
+        const Color faint = Fade({150, 160, 255, 255}, 0.16f);
+        constexpr float line = 28;
+        screen_.turned(" ... ", x, y, 0, 30, faint);
+        screen_.turned("(? ?)", x, y + line, 0, 30, faint);
+        screen_.turned("/:::\\", x, y + line * 2, 0, 30, faint);
+        screen_.turned(" / \\ ", x, y + line * 3, 0, 30, faint);
+        if (i == place && std::fmod(time_, 1.0f) < 0.6f) screen_.turned("YOU?", x, y + line * 3 + 36, 0, 20, Fade(kMint, 0.8f));
     }
 
     const auto host = party.host();
-    screen_.centered(host ? to_utf8(party.members().at(*host).look.name) + ", press START when everyone is in"
-                          : "The first phone to join is the host",
-                     570, 28, kGold);
-    screen_.centered("Laptop: K keyboard player   ENTER start without phones   M sound   F11 fullscreen", 685, 14, GRAY);
+    const float pulse = 0.75f + 0.25f * std::sin(time_ * 4);
+    if (host) {
+        screen_.turned(">>  " + to_utf8(party.members().at(*host).look.name) + ", press START when everyone is in  <<", left + 2 * slot, 598, 0, 24, Fade(kGold, pulse));
+    } else {
+        screen_.turned("Scan the code. The first one in is the host!", left + 2 * slot, 598, 0, 24, Fade(kGold, pulse));
+    }
+    draw_ticker(642);
+    screen_.centered("Laptop: K keyboard player   ENTER start without phones   M sound   F11 fullscreen", 696, 13, GRAY);
+}
+
+// How to get in: the QR code and the address. It's made of half blocks, two squares of the
+// code in every character, the way terminals show them.
+void View::draw_join(float middle_x, float top) {
+    const bool blink = std::fmod(time_, 1.0f) < 0.5f;
+    screen_.turned(blink ? "> SCAN TO JOIN <" : ">  SCAN TO JOIN  <", middle_x, top + 12, 0, 24, kGold);
+    float below = top + 44;
+    if (!qr_.empty()) {
+        constexpr float square = 8;   // pixels
+        constexpr int edge = 4;       // empty squares all around: scanners need them
+        const int across = qr_.size + 2 * edge;
+        const Font& font = screen_.font();
+        const float size = square * static_cast<float>(font.baseSize) / static_cast<float>(GetGlyphInfo(font, U'█').advanceX);
+        const float left = middle_x - square * static_cast<float>(across) / 2;
+        // Dark on light, as on paper: many phones can't read it the other way round
+        const auto light = [&](int x, int y) {
+            x -= edge;
+            y -= edge;
+            return x < 0 || y < 0 || x >= qr_.size || y >= qr_.size || !qr_.dark(x, y);
+        };
+        for (int y = 0; y < across; y += 2) {
+            for (int x = 0; x < across; ++x) {
+                const Vector2 at = {left + square * static_cast<float>(x), below + square * static_cast<float>(y)};
+                const bool upper = light(x, y), lower = light(x, y + 1);
+                DrawTextCodepoint(font, U'█', at, size, {4, 4, 9, 255});  // or the sky would shine through
+                if (upper || lower) DrawTextCodepoint(font, upper && lower ? U'█' : upper ? U'▀' : U'▄', at, size, {240, 240, 255, 255});
+            }
+        }
+        below += square * static_cast<float>(across + 1) + 14;
+    }
+    screen_.turned(join_url_, middle_x, below + 6, 0, qr_.empty() ? 16 : 20, WHITE);
+    screen_.turned("on the same Wi-Fi as this laptop", middle_x, below + 30, 0, 14, GRAY);
+}
+
+void View::draw_member(const Party& party, net::PlayerId id, const Member& member, float x, float top, bool leads) {
+    const Design& design = kDesigns[static_cast<std::size_t>(member.look.design)];
+    const Hat& hat = kHats[static_cast<std::size_t>(member.look.hat)];
+    const Color color = neon(member.look.color);
+    constexpr float size = 30, line = 28;
+
+    // New here: drops in from above, and stars fly
+    const float here = time_ - joined_[id];
+    const float drop = here < 0.35f ? 1 - here / 0.35f : 0;
+    if (here > 0.3f && here < 0.9f) {
+        const float age = (here - 0.3f) / 0.6f;
+        for (int i = 0; i < 12; ++i) {
+            const float angle = static_cast<float>(i) * 2 * PI / 12;
+            screen_.turned(i % 2 ? "*" : "+", x + std::cos(angle) * 110 * age, top + 90 + std::sin(angle) * 80 * age, 0, 24, Fade(color, 1 - age));
+        }
+    }
+    // Everyone bobs a little, and now and then somebody jumps
+    const float turn = std::fmod(time_ * 0.3f + hash2(static_cast<int>(id), 7), 1.0f);
+    const float jump = turn < 0.08f ? 16 * std::sin(turn / 0.08f * PI) : 0;
+    const float y = top + 42 + 4 * std::sin(time_ * 3 + x) - jump - 260 * drop * drop;
+
+    screen_.turned(leads ? "✦ " + wins_text(member.wins) + " ✦" : wins_text(member.wins), x, top + 12, 0, leads ? 22 : 18, leads ? kGold : Fade(WHITE, 0.5f));
+    screen_.turned(hat.art.empty() ? design.top : hat.art, x, y, 0, size, color);
+    screen_.turned(design.face, x, y + line, 0, size, mix(color, WHITE, 0.6f));
+    screen_.turned(design.torso, x, y + line * 2, 0, size, color);
+    screen_.turned(jump > 0 ? U" | | " : U" / \\ ", x, y + line * 3, 0, size, color);
+    screen_.turned("‾‾‾‾‾‾‾", x, top + 42 + line * 3 + 26, 0, 22, Fade(color, 0.35f));  // something to stand on
+    screen_.turned(member.look.name, x, top + 158, 0, 20, color);
+    if (party.host() == id) screen_.turned("HOST", x - 78, top + 52, -14, 15, kGold);  // like a sticker
+}
+
+// A line of news that runs from right to left for ever.
+void View::draw_ticker(float y) {
+    struct Piece {
+        std::string text;
+        Color color;
+    };
+    std::vector<Piece> pieces = {{"NOW PLAYING:   ", WHITE}};
+    for (const GameInfo* game : games_) {
+        pieces.push_back({std::string(game->name), neon(game->color)});
+        pieces.push_back({"   *   ", Fade(WHITE, 0.5f)});
+    }
+    pieces.push_back({"UP TO 8 PLAYERS   *   WIN A ROUND, GET A WIN   *   YOUR PHONE IS THE CONTROLLER   *   ", Fade(WHITE, 0.75f)});
+
+    constexpr float size = 20;
+    float total = 0;
+    for (const Piece& piece : pieces) total += MeasureTextEx(screen_.font(), piece.text.c_str(), size, 0).x;
+    const std::string rule(200, '=');  // more than fits, so it reaches both edges
+    screen_.text(rule, 0, y - 15, 13, Fade(kMint, 0.3f));
+    screen_.text(rule, 0, y + 24, 13, Fade(kMint, 0.3f));
+    for (float x = -std::fmod(time_ * 70, total); x < kWidth; ) {
+        for (const Piece& piece : pieces) {
+            const float width = MeasureTextEx(screen_.font(), piece.text.c_str(), size, 0).x;
+            if (x + width > 0 && x < kWidth) screen_.text(piece.text, x, y, size, piece.color);
+            x += width;
+        }
+    }
 }
 
 // ---- voting ---------------------------------------------------------------------

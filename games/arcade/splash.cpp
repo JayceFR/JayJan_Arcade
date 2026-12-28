@@ -221,6 +221,29 @@ void Splash::draw_logo() {
     }
 }
 
+void Splash::draw_still(float middle_x, float top, float size, float time) const {
+    const Font& font = screen_.font();
+    const float letter_width = MeasureTextEx(font, "M", size, 0).x, line = size * kLine / kSize;
+    const float left = middle_x - letter_width * kColumns / 2;
+    const float shine = std::fmod(time, 6.0f) / 0.7f * (kColumns + 24) - 12;  // every 6 seconds
+    const int flicker = static_cast<int>(time * 20);
+    for (const Cell& cell : cells_) {
+        const float column = static_cast<float>(cell.column), row = static_cast<float>(cell.row);
+        const Vector2 at = {left + column * letter_width, top + row * line};
+        Color color = cell.color;
+        int symbol = cell.symbol;
+        if (!cell.shadow) {
+            color = mix(color, WHITE, std::max(0.0f, 1 - std::abs(column + row * 1.4f - shine) / 5));
+            if (hash2(cell.column + flicker * 7, cell.row + flicker) > 0.996f) {
+                symbol = kScramble[static_cast<std::size_t>(cell.luck * 13.99f)];
+                color = WHITE;
+            }
+        }
+        DrawTextCodepoint(font, symbol, at, size, color);
+        if (!cell.shadow) DrawTextCodepoint(font, symbol, {at.x + 1, at.y}, size, color);
+    }
+}
+
 // The wave: slanted lines of characters from edge to edge, bright at the front and fading behind.
 void Splash::draw_wave(float front) const {
     if (front < -0.05f || front > kWaveEnds + 0.2f) return;

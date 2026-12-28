@@ -33,7 +33,7 @@ Screen::Screen() {
     std::vector<int> codepoints;
     for (int c = 32; c < 127; ++c) codepoints.push_back(c);
     for (int c = 0xA0; c < 0x180; ++c) codepoints.push_back(c);
-    for (const char32_t c : std::u32string_view(U"•░▒▓█┊╳✦‾♥")) codepoints.push_back(static_cast<int>(c));
+    for (const char32_t c : std::u32string_view(U"•░▒▓█▀▄┊╳✦‾♥")) codepoints.push_back(static_cast<int>(c));
 
     font_ = LoadFontEx("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf", 64,
                        codepoints.data(), static_cast<int>(codepoints.size()));

@@ -2,12 +2,15 @@
 // Draws what's between the games: the lobby, the voting and the title card of the game
 // that won. Games draw themselves.
 
+#include <map>
 #include <string>
 #include <vector>
 
 #include "minigame.hpp"
 #include "party.hpp"
+#include "qr.hpp"
 #include "screen.hpp"
+#include "splash.hpp"
 
 namespace arcade {
 
@@ -21,6 +24,9 @@ public:
 
 private:
     void draw_lobby(const Party& party);
+    void draw_join(float middle_x, float top);
+    void draw_member(const Party& party, net::PlayerId id, const Member& member, float x, float top, bool leads);
+    void draw_ticker(float y);
     void draw_voting(const Party& party);
     void draw_card(const Party& party, int game, float x, float slot, bool leading);
     void draw_chosen(const Party& party);
@@ -31,6 +37,9 @@ private:
     Screen& screen_;
     std::vector<const GameInfo*> games_;
     std::string join_url_;
+    qr::Code qr_;                            // of the address. Empty if that's too long
+    Splash logo_;                            // only for drawing the logo at the top
+    std::map<net::PlayerId, float> joined_;  // when did we first see them, to let them drop in
     float time_ = 0;
 };
 

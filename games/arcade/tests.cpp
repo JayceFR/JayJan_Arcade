@@ -5,6 +5,7 @@
 #include <string>
 
 #include "party.hpp"
+#include "qr.hpp"
 
 using arcade::Party;
 using arcade::Phase;
@@ -107,12 +108,58 @@ void wins() {
     check(solo.phase() == Phase::Lobby, "everybody left: back to the lobby");
 }
 
+// The code for one address, as made by another program (the Python library "qrcode").
+void qr_code() {
+    std::cout << "QR code\n";
+    const char* expected[] = {
+        "#######.#.#.#..##...#.#######",
+        "#.....#...##.##.#.....#.....#",
+        "#.###.#.##.#..#######.#.###.#",
+        "#.###.#..##...#..#..#.#.###.#",
+        "#.###.#..#######.#..#.#.###.#",
+        "#.....#.#..##..#......#.....#",
+        "#######.#.#.#.#.#.#.#.#######",
+        ".........#.##.###............",
+        "#.#...##.#..###..##....#..#.#",
+        "...##....###.##..#.#.##....##",
+        "...#.##.#####..#...##.#.###.#",
+        "#....#..#...##...#.#..#......",
+        ".##.#####..#.#.###...##.....#",
+        "##...#.#.##.#...#..#.##...###",
+        ".#....#.....###.####.#.#.#..#",
+        "###.......#.#.###.##...##....",
+        "####..#####.###..###.###.#..#",
+        ".#.##..#..##.##..###..#..####",
+        "###.#.#.....#..#...##..#....#",
+        "....#..#...###...#.#..#......",
+        "#####.#.####.#.###.#######.#.",
+        "........##..#...#..##...###.#",
+        "#######.##.####.###.#.#.#...#",
+        "#.....#....##.###.#.#...#....",
+        "#.###.#..######..########..#.",
+        "#.###.#...##..#..##.#..##..#.",
+        "#.###.#.###.#..#.......##.###",
+        "#.....#...#.##...#..#..#.....",
+        "#######.##########.##.##....#",
+    };
+    const arcade::qr::Code code = arcade::qr::encode("http://192.168.1.23:8080", 1);
+    bool same = code.size == 29;
+    for (int y = 0; same && y < code.size; ++y) {
+        for (int x = 0; x < code.size; ++x) same = same && code.dark(x, y) == (expected[y][x] == '#');
+    }
+    check(same, "every square is where a real QR code has it");
+    check(arcade::qr::encode("http://192.168.1.23:8080").mask == 1, "and it picks the same pattern each time");
+    check(!arcade::qr::encode(std::string(42, 'x')).empty(), "42 characters fit");
+    check(arcade::qr::encode(std::string(43, 'x')).empty(), "43 don't: no code, only the address");
+}
+
 }  // namespace
 
 int main() {
     lobby();
     voting();
     wins();
+    qr_code();
     std::cout << (all_ok ? "\nAll good.\n" : "\nSomething is broken: see FAIL above.\n");
     return all_ok ? 0 : 1;
 }
