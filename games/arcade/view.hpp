@@ -28,7 +28,7 @@ private:
     void draw_member(const Party& party, net::PlayerId id, const Member& member, float x, float top, bool leads);
     void draw_ticker(float y);
     void draw_voting(const Party& party);
-    void draw_card(const Party& party, int game, float x, float slot, bool leading);
+    void draw_card(const Party& party, int game, Rectangle box, bool leading);
     void draw_chosen(const Party& party);
     // Draws the art as big as fits in this box. `shown` (0 to 1) is how many of its
     // characters are there already.
