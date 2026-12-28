@@ -263,6 +263,32 @@ void Synth::play(Sound sound) {
                 add({Square, 495, 495, 0.25f, 0.15f, 0.8f, 0.5f * static_cast<float>(i) + 0.25f});
             }
             break;
+
+        case Sound::Plop: add({Triangle, 620, 170, 0.11f, 0.3f, 0, 0}); break;
+        case Sound::Bite:  // two quick tugs
+            add({Triangle, 330, 660, 0.06f, 0.35f, 0.5f, 0});
+            add({Triangle, 440, 990, 0.09f, 0.35f, 0, 0.08f});
+            break;
+        case Sound::Catch:  // out of the water
+            add({Noise, 5200, 1400, 0.16f, 0.16f, 0, 0});
+            add({Pulse, 784, 784, 0.06f, 0.17f, 0.5f, 0.03f});
+            add({Pulse, 1175, 1175, 0.16f, 0.18f, 0, 0.09f});
+            break;
+        case Sound::BigCatch:
+            add({Noise, 4200, 700, 0.4f, 0.25f, 0, 0});
+            for (int i = 0; i < 4; ++i) {
+                constexpr float notes[] = {523, 659, 784, 1047};
+                add({Pulse, notes[i], notes[i], i == 3 ? 0.4f : 0.09f, 0.2f, i == 3 ? 0 : 0.6f, 0.05f + 0.08f * static_cast<float>(i), 0.006f});
+            }
+            break;
+        case Sound::Zap:
+            for (int i = 0; i < 5; ++i) add({Saw, 1500, 90, 0.05f, 0.2f, 0.4f, 0.06f * static_cast<float>(i)});
+            add({Noise, 9000, 3000, 0.3f, 0.14f, 0, 0});
+            break;
+        case Sound::OldBoot:  // wah, wah
+            add({Square, 311, 294, 0.18f, 0.18f, 0.6f, 0});
+            add({Square, 233, 196, 0.4f, 0.2f, 0, 0.2f, 0, 0.03f});
+            break;
         case Sound::Count: break;
     }
 }

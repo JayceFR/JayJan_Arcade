@@ -212,25 +212,47 @@ void View::draw_card(const Party& party, int game, float x, float slot, bool lea
         screen_.turned(row == 0 || row == rows ? edge : side, x, top + 17 * static_cast<float>(row), 0, 16, frame);
     }
 
-    draw_art(info, {x - slot / 2 + 40, top + 14, slot - 80, 185}, 1);
+    draw_art(info, {x - slot / 2 + 24, top + 14, slot - 48, 185}, 1);
     const float name_size = std::min(46.0f, (slot - 50) / MeasureTextEx(screen_.font(), std::string(info.name).c_str(), 1, 0).x);
     screen_.turned(std::string(info.name), x, 418, 0, name_size, leading ? mix(color, WHITE, 0.4f) : color);
-    const float goal_size = std::min(17.0f, (slot - 60) / MeasureTextEx(screen_.font(), std::string(info.goal).c_str(), 1, 0).x);
-    screen_.turned(std::string(info.goal), x, 460, 0, goal_size, Fade(WHITE, 0.75f));
+    // With many games there's only room for the goal on two lines
+    std::vector<std::string> lines = {std::string(info.goal)};
+    auto fitting = [&] {
+        float size = 17;
+        for (const std::string& line : lines) size = std::min(size, (slot - 50) / MeasureTextEx(screen_.font(), line.c_str(), 1, 0).x);
+        return size;
+    };
+    if (fitting() < 13) {
+        std::size_t space = info.goal.find(' ', info.goal.size() / 2);
+        if (space == std::string_view::npos) space = info.goal.rfind(' ');
+        if (space != std::string_view::npos) lines = {std::string(info.goal.substr(0, space)), std::string(info.goal.substr(space + 1))};
+    }
+    float y_goal = lines.size() == 1 ? 460.0f : 452.0f;
+    for (const std::string& line : lines) {
+        screen_.turned(line, x, y_goal, 0, fitting(), Fade(WHITE, 0.75f));
+        y_goal += 18;
+    }
 
-    // Everyone who votes for it stands here
-    const float step = std::min(67.0f, (slot - 40) / static_cast<float>(std::max(1, party.votes_for(game))));
-    float px = x - step * static_cast<float>(party.votes_for(game) - 1) / 2;
+    // Everyone who votes for it stands here, in two rows when it gets full
+    const int votes = party.votes_for(game);
+    const int per_row = slot > 67 * static_cast<float>(votes) + 40 ? std::max(1, votes) : 4;
+    const bool two_rows = votes > per_row;
+    const float size = std::min(22.0f, two_rows || per_row == 4 ? (slot - 40) / 4 / 3.3f : 22.0f);
+    const float step = std::min(67.0f, 3.3f * size);
+    int place = 0;
     for (const auto& [id, member] : party.members()) {
         if (member.vote != game) continue;
+        const int row = place / per_row, in_row = std::min(per_row, votes - row * per_row);
+        const float px = x + (static_cast<float>(place % per_row) - static_cast<float>(in_row - 1) / 2) * step;
         const Design& design = kDesigns[static_cast<std::size_t>(member.look.design)];
         const Hat& hat = kHats[static_cast<std::size_t>(member.look.hat)];
         const Color c = neon(member.look.color);
-        const float y = 515 + 3 * std::sin(time_ * 5 + px);
-        screen_.turned(hat.art.empty() ? design.top : hat.art, px, y, 0, 22, c);
-        screen_.turned(design.face, px, y + 21, 0, 22, mix(c, WHITE, 0.6f));
-        screen_.turned(member.look.name, px, 575, 0, 13, c);
-        px += step;
+        const float y = (two_rows ? 502 + 64 * static_cast<float>(row) : 515) + 3 * std::sin(time_ * 5 + px);
+        const float name_width = MeasureTextEx(screen_.font(), to_utf8(member.look.name).c_str(), 1, 0).x;
+        screen_.turned(hat.art.empty() ? design.top : hat.art, px, y, 0, size, c);
+        screen_.turned(design.face, px, y + size * 0.95f, 0, size, mix(c, WHITE, 0.6f));
+        screen_.turned(member.look.name, px, y + size * 0.95f + 24, 0, std::min(13.0f, (step - 5) / std::max(name_width, 0.1f)), c);
+        ++place;
     }
 }
 

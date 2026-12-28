@@ -383,6 +383,41 @@ Pattern light_fingers() {
     return song;
 }
 
+// A lazy afternoon in a boat, with a calypso beat. It hurries up when the golden fish comes.
+Pattern hook_hope() {
+    Pattern song{.bpm = 116, .loop = true, .swing = 0.1f, .swing_unit = 1, .steps = {}};
+    const std::string bass = "1..5..8.1..5..8.", offbeat = "..x-..x-..x-..x-", kick = "x.....x.x.....x.";
+    const std::string rim = "...o..o...o.x...", shaker = "x.xxx.xxx.xxx.xx";
+    const std::string tune = "E5 . . G5 . . E5 . C5 . . E5 . . G5 . "
+                             "A5 . . G5 . . F5 . A4 . . C5 . . F5 . "
+                             "G5 . . F5 . . D5 . B4 . . D5 . . F5 . "
+                             "E5 . . . - . G4 . C5 . E5 . - . . . "
+                             "C6 . . B5 . . A5 . E5 . . A5 . . C6 . "
+                             "A5 . . G5 . . F5 . C5 . . F5 . . A5 . "
+                             "B5 . . A5 . . G5 . F5 . D5 . B4 . D5 . "
+                             "C5 . . . - . E5 . C5 . . . - . . . ";
+    const std::string tune_chords = "C F G C Am F G C";
+
+    add_section(song, {.chords = tune_chords, .bars = 8, .lead = tune, .bass = bass, .stabs = offbeat, .kick = kick,
+                       .snare = rim, .hat = shaker, .fill = "...o..o.x.x.xxxx", .bright_from = 0.6f, .bright_to = 0.8f});
+    // Out on the open sea: long notes, sung by two
+    add_section(song, {.chords = "F G Em Am F G C C", .bars = 8,
+                       .lead = "A5 . . . . . C6 . A5 . . . F5 . . . "
+                               "B5 . . . . . D6 . B5 . . . G5 . . . "
+                               "G5 . . . . . B5 . G5 . . . E5 . . . "
+                               "A5 . . . - . E5 . A5 . B5 . C6 . . . "
+                               "A5 . . . . . F5 . A5 . . . C6 . . . "
+                               "B5 . . A5 . . G5 . D5 . . G5 . . B5 . "
+                               "C6 . . . - . G5 . E5 . . G5 . . C6 . "
+                               "G5 . . E5 . . C5 . - . . . - . . . ",
+                       .harmony = true, .bass = "1.....1.5.....8.", .arp = "1.2.3.4.3.2.3.4.", .stabs = "x.....x.....x...",
+                       .kick = kick, .snare = rim, .hat = shaker, .fill = "x..x..x.x.x.xxxx", .bright_from = 0.7f, .bright_to = 1});
+    add_section(song, {.chords = tune_chords, .bars = 8, .lead = tune, .harmony = true, .bass = bass,
+                       .arp = "4.5.6.5.4.5.6.5.", .stabs = offbeat, .kick = "x...x...x...x...", .snare = rim, .hat = "x.oxx.oxx.oxx.ox",
+                       .fill = "x..x..x.xxxxxxxx", .bright_from = 0.8f, .bright_to = 1});
+    return song;
+}
+
 // Played once: exactly as long as the winner screen.
 Pattern winner() {
     Pattern song{.bpm = 160, .loop = false, .swing = 0, .swing_unit = 1, .steps = {}};
@@ -403,7 +438,7 @@ Pattern winner() {
 }  // namespace
 
 std::array<Pattern, static_cast<std::size_t>(Song::Count)> load_songs() {
-    return {Pattern{}, lobby(), voting(), red_light(), crater(), bamboom(), light_fingers(), winner()};  // in the order of enum Song
+    return {Pattern{}, lobby(), voting(), red_light(), crater(), bamboom(), light_fingers(), hook_hope(), winner()};  // in the order of enum Song
 }
 
 }  // namespace audio

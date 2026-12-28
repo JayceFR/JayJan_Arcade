@@ -81,7 +81,7 @@ int main(int argc, char** argv) {
     check(true, "all songs can be read");
     check(peak(render(*synth, 0.5f)) == 0, "silent until something plays");
 
-    const char* songs[] = {"none", "lobby", "voting", "red_light", "crater", "bamboom", "light_fingers", "winner"};
+    const char* songs[] = {"none", "lobby", "voting", "red_light", "crater", "bamboom", "light_fingers", "hook_hope", "winner"};
     float quietest = 1, loudest = 0, highest = 0;
     for (int i = 1; i < static_cast<int>(Song::Count); ++i) {
         const auto fresh = std::make_unique<Synth>();
@@ -102,7 +102,8 @@ int main(int argc, char** argv) {
     const char* sounds[] = {"join", "vote", "tick", "go", "slam", "logo", "logo_hit", "whoosh", "green_light", "warning", "red_light", "caught",
                             "fire", "explosion", "hurt", "died", "lava_alarm",
                             "bomb_given", "bomb_passed", "bump", "thud", "scrape", "boing", "crunch", "boo",
-                            "coin", "cash_in", "huh", "hey", "sparkle", "siren"};
+                            "coin", "cash_in", "huh", "hey", "sparkle", "siren",
+                            "plop", "bite", "catch", "big_catch", "zap", "old_boot"};
     bool all_heard = true, all_end = true;
     for (int i = 0; i < static_cast<int>(Sound::Count); ++i) {
         const auto fresh = std::make_unique<Synth>();

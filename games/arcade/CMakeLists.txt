@@ -5,7 +5,7 @@
 #   qr.cpp     the QR code of the address
 #   main.cpp   connects phones, party and the running game
 add_executable(arcade main.cpp party.cpp view.cpp splash.cpp qr.cpp)
-target_link_libraries(arcade PRIVATE red_light crater bamboom light_fingers arcade_common audio arcade_warnings)
+target_link_libraries(arcade PRIVATE red_light crater bamboom light_fingers hook_hope arcade_common audio arcade_warnings)
 target_compile_definitions(arcade PRIVATE
     ARCADE_WEB_ROOT="${PROJECT_SOURCE_DIR}/web")
 
